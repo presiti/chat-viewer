@@ -208,7 +208,8 @@ aside ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--acc
 .md-doc ul { list-style: disc; }
 .md-doc ol { list-style: decimal; }
 .md-doc li { margin: .2em 0; }
-.md-doc li > input[type="checkbox"] { margin-right: .4em; vertical-align: -1px; }
+.md-doc .md-check { font-size: 1.1em; margin-right: .2em; }
+.md-doc li:has(> .md-check), .md-doc li:has(> p:first-child > .md-check) { list-style: none; }
 .md-doc blockquote { margin: .8em 0; padding: .2em 0 .2em 1em; }
 .md-doc hr { border: 0; border-top: 1px solid var(--border); margin: 1.5em 0; }
 .md-doc table { border-collapse: collapse; margin: .8em 0; display: block; overflow-x: auto; max-width: 100%; }

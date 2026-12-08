@@ -7,8 +7,7 @@ import { chat, describeSendError } from "../api/client";
 import { useChat } from "../store/chat";
 import { useUploads } from "../store/upload";
 import { usePendingFiles, queueBrowserFile, queuePath } from "../store/pending";
-import { FileIcon } from "./FileIcon";
-import { formatBytes } from "../lib/format";
+import { PendingChips } from "./PendingChips";
 import { useUi } from "../store/ui";
 import { useSession } from "../store/session";
 import { docToMarkup, markupToEditorHtml } from "../lib/markup";
@@ -56,8 +55,7 @@ export function Composer({ channelId, placeholder }: { channelId: number; placeh
   const cancelEdit = () => { setEditingPost(null); editor?.commands.clearContent(); };
 
   const pending = usePendingFiles((s) => s.items);
-  const myPending = useMemo(() => pending.filter((p) => p.channelId === channelId), [pending, channelId]);
-  const removePending = usePendingFiles((s) => s.remove);
+  const myPending = useMemo(() => pending.filter((p) => p.channelId === channelId && !p.threadId), [pending, channelId]);
   const clearPending = usePendingFiles((s) => s.clear);
   const [saving, setSaving] = useState(false);
 
@@ -65,7 +63,7 @@ export function Composer({ channelId, placeholder }: { channelId: number; placeh
   const submit = useCallback(async () => {
     if (!editor) return;
     const msg = docToMarkup(editor.getJSON());
-    const attachments = usePendingFiles.getState().items.filter((p) => p.channelId === channelId);
+    const attachments = usePendingFiles.getState().items.filter((p) => p.channelId === channelId && !p.threadId);
     // Files go out with the text: the first file carries the message, the rest follow without text.
     if (attachments.length && !useUi.getState().editingPost) {
       editor.commands.clearContent();
@@ -156,20 +154,7 @@ export function Composer({ channelId, placeholder }: { channelId: number; placeh
           {tb("코드 블록", state.codeBlock, <CodeSquare />, () => editor?.chain().focus().toggleCodeBlock().run())}
         </div>
         <EditorContent editor={editor} className="px-4 py-2 max-h-[240px] overflow-y-auto" />
-        {myPending.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-3 pb-2">
-            {myPending.map((f) => (
-              <div key={f.id} className="group/att relative flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--bg-muted)] pl-1.5 pr-6 py-1 text-[12px] max-w-[260px]">
-                {f.previewUrl ? <img src={f.previewUrl} alt="" className="h-8 w-8 rounded object-cover" /> : <FileIcon name={f.fileName} size={28} />}
-                <span className="min-w-0">
-                  <span className="block truncate">{f.fileName}</span>
-                  {f.size > 0 && <span className="block text-[11px] text-[var(--fg-muted)]">{formatBytes(f.size)}</span>}
-                </span>
-                <button type="button" title="첨부 제거" className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--fg-muted)] hover:bg-[var(--hover)] hover:text-[var(--fg)]" onClick={() => removePending(f.id)}><X className="w-3.5 h-3.5" /></button>
-              </div>
-            ))}
-          </div>
-        )}
+        <PendingChips files={myPending} />
         <div className="flex items-center justify-between gap-2 px-2 pb-1.5">
           <div className="flex min-w-0 items-center gap-[2px] relative">
             <IconButton ref={emojiBtn} size="sm" label="이모지" active={showEmoji} onMouseDown={(e) => e.stopPropagation()} onClick={() => setShowEmoji((v) => !v)}><Smile /></IconButton>

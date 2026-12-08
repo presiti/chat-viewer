@@ -46,12 +46,31 @@ const POSTS = [
   post(106, 1, "확인했습니다. 채널 선택 색도 같이 보겠습니다", 6),
 ];
 
-function apiCall(api: string, method: string): unknown {
+// 첨부 표시 확인용: 사진·파일 답글과 스니펫(md·코드).
+const file = (name: string, extra: Record<string, unknown> = {}) => ({ type: "file", file_props: { name, size: 2048, type: name.split(".").pop(), is_image: false, is_snippet: false, ...extra } });
+const SNIPPETS: Record<number, string> = {
+  107: "# 배포 점검표\n\n- [x] 빌드\n- [ ] 확인\n\n| 항목 | 값 |\n|---|---|\n| 버전 | 0.2.5 |\n",
+  108: Array.from({ length: 60 }, (_, i) => `const line${i} = ${i};`).join("\n"),
+};
+POSTS[1] = { ...POSTS[1], comment_count: 2 };
+POSTS.push(
+  post(107, 2, "", 4, file("checklist.md", { is_snippet: true, snippet_preview: SNIPPETS[107].slice(0, 40) })),
+  post(108, 3, "", 3, file("sample.ts", { is_snippet: true, snippet_preview: SNIPPETS[108].split("\n").slice(0, 5).join("\n") })),
+);
+const REPLIES = [
+  post(201, 3, "화면 캡처 올려요", 80, { thread_id: 102, reactions: [{ sticker_name: "thumbsup", user_ids: [1] }], ...file("screen.png", { is_image: true, image: { width: 320, height: 180 } }) }),
+  post(202, 4, "", 70, { thread_id: 102, ...file("report.pdf") }),
+];
+const PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#4a7bd0"/><text x="160" y="98" font-size="22" fill="#fff" text-anchor="middle">screen.png</text></svg>')}`;
+
+function apiCall(api: string, method: string, params?: Record<string, unknown>): unknown {
   switch (`${api}.${method}`) {
     case "SYNO.Chat.Channel.list": return { channels: CHANNELS };
     case "SYNO.Chat.User.list": return { users: USERS };
     case "SYNO.Chat.Misc.ntp": return { time: Date.now() };
-    case "SYNO.Chat.Post.list": return { posts: POSTS };
+    case "SYNO.Chat.Post.list": return { posts: params?.thread_id ? REPLIES : POSTS };
+    case "SYNO.Chat.Post.Snippet.get": return SNIPPETS[Number(params?.post_id)] ?? "";
+    case "SYNO.Chat.Post.create": return post(Date.now(), 1, String(params?.message ?? ""), 0, { channel_id: Number(params?.channel_id), thread_id: Number(params?.thread_id ?? 0) });
     default: return {};
   }
 }
@@ -59,12 +78,12 @@ function apiCall(api: string, method: string): unknown {
 async function invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   switch (cmd) {
     case "restore_session": return { host: "https://nas.example", user_id: 1, is_admin: false, current_time: Date.now() };
-    case "api_call": return apiCall(String(args?.api), String(args?.method));
+    case "api_call": return apiCall(String(args?.api), String(args?.method), args?.params as Record<string, unknown>);
     case "api_compound": {
       const reqs = (args?.requests as { api: string; method: string; version: number }[]) ?? [];
       return { has_fail: false, result: reqs.map((r) => ({ ...r, success: true, data: { user_ids: [1, 2, 3, 4] } })) };
     }
-    case "media_url": return "";
+    case "media_url": return args?.api === "SYNO.Chat.Post.File" ? PICTURE : "";
     default: return null; // sockets, plugins, window calls: no-ops
   }
 }

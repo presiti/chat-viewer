@@ -181,3 +181,33 @@ is_star, is_sticky, last_pin_at`
 - 설정값은 `SYNO.Chat.Admin.Setting get v3`(일반 사용자도 호출 가능, 공식 클라이언트가 초기화 때 호출) 응답의 `allow_read_status`. 같은 응답에 `allow_encryption`, `allow_edit_message`, `allow_drive_upload` 등 서버 전역 스위치가 함께 온다. 소켓 `setting.update`가 오면 다시 읽는다. **이 NAS는 현재 `allow_read_status: false`** → 관리자가 Synology Chat 설정에서 읽음 상태 표시를 켜야 기능이 동작한다.
 - 다른 사람의 읽음을 알리는 소켓 push는 없다(`channel.view`는 내 다른 기기 동기화용). 그래서 활성 채널의 내 최신 글(최대 30개 후보, 틱당 8개, 동시 4개)을 10초마다 조회한다. 읽음은 멤버별 `last_view_at ≥ create_at`로 결정되므로 단조: 최신 내 글이 모두 읽혔으면 더 오래된 글은 호출 없이 읽음 처리. 연속 3회 실패하면 세션 동안 폴링 중단.
 - 첨부 텍스트 읽기(Markdown 뷰어): Rust `read_file_text {post_id}` → `Post.File get v2`를 받아 UTF-8 문자열로(최대 5MB). 스니펫으로 올라온 .md는 `Post.Snippet get v1`로 읽는다.
+
+## 공식 앱 전체 API 목록과 새 기능 조사 (2026-12-07)
+
+공식 웹 클라이언트 번들(`synochat-common.js`·`synochat-app.js`·`webpack-bundle.js`)의 `apiMap`에서 뽑은 사용자용 API 전체 목록이다(관리자용 `Admin.*` 제외, `SYNO.Chat.` 접두어 생략, 뒤는 버전).
+
+- App: list v2, icon v2 · Archive: list/list_name/delete v1 · Bot: enable/disable/delete/regen_token v1
+- Channel: list v5, enter/view/star/unstar/hide/show/leave/archive/rescue v2, get/close/hide_global v4
+- Channel.Anonymous: initiate/promote v2 · Channel.Chatbot: initiate/block/list_blocked v1 · Channel.Hidden: initiate v1 · Channel.Hashtag: list v1
+- Channel.GuestUser: list/register/kick/set/resend_email v1 (관리자 설정 `allow_guest`일 때만 공식 UI가 보여 줌; 초대 마법사는 이메일·만료일)
+- Channel.Member: get v1 · Channel.Named: create/join/disjoin/invite/kick/set v1 · Channel.Preference: get/set v3
+- Chatbot: create/get/set v1 · External: chatbot/incoming v2 · Misc: ntp/acl v1
+- Post: list/search/thread_list/pin/unpin/star/unstar/stick/unstick/forward/hide_og/batch_delete/admin_search v5, set/delete v8, get_read_status v6
+- Post.Attachment: trigger v1 · Post.File: get/thumbnail/og/doc_convert/video_link v2 · Post.Hashtag: set/delete v1 · Post.Reaction: set/delete v1
+- Post.Reminder: set/get/list/delete v1 · Post.Schedule: create/set/list/delete v1 · Post.Snippet: get v1, set v2 · Post.Subscribe: create/delete v1, view v2
+- Post.Vote: create/vote/get_choices/close/delete/set/create_option v1 · Sticker: get v2
+- User: list/login/change_password/notify_encrypt/update_key/privilege_user_count v2 · User.Avatar: get v1 · User.Preference: get/set v4
+- Webhook.Incoming / Outgoing: create/get/list/set v1 · Webhook.Slash: create/get/list/set v1, execute v2
+
+파라미터는 구현할 때 공식 화면을 쓰며 요청을 캡처해 이 문서에 더한다.
+
+공식 화면에서 확인한 위치(웹 클라이언트, 2026-12-07):
+- 메시지에 마우스를 올리면: `#`(해시태그 추가, 툴바 안에 입력칸이 펼쳐짐) · 반응 · 스레드 · ⋯. ⋯ 메뉴: 메시지 전달 · 알림(리마인더) · 메시지 고정.
+- 리마인더: ⋯ → 알림 → "미리 알림 생성" 창. 선택지 10분·20분·1·2·4·8·24시간 후, 사용자 지정.
+- 스레드 창 오른쪽 위 "구독" 버튼.
+- 입력창 `/`: 기본 명령 `/help` `/myphoto` `/nickname [name]` `/jitsi` + 서버에 등록한 슬래시 명령.
+- 스티커: 이모지 창 위쪽 탭(묶음 3개). 사용자 메뉴에는 스티커 추가가 없다.
+- 그룹 대화(Anonymous) 설정: "대화를 비공개 채널로 변환" · "대화 닫기"(`Channel close`). 구성원 → 추가를 누르면 "이 대화는 비공개 채널로 변환됩니다"를 묻는다. 이름 바꾸기는 없다.
+- 봇 대화 설정: 알림 + "구독 취소"(봇 차단). 설정 화면에 차단 목록은 없다.
+- 통합 창: 들어오는 Webhooks(사용·사진·이름·게시 채널·URL 복사/재발급) · 나가는 Webhooks · 슬래시 명령 · 봇(사용·봇 목록에서 숨기기·사진·이름·목적·환영 메시지·보내는 URL·받는 URL·토큰) · 앱 통합.
+- 상단 "작업"은 Chat이 아니라 Synology Calendar의 할 일 창(`SYNO.Cal.Todo.Plugin.Instance`)이다. 받은 편지함 · 오늘 · 예정 · 작업 목록. 서버 API `SYNO.Cal.Todo` v1–6: list, count_todo, list_count, create, get, set, delete, set_order, clean_complete, search. 목록(캘린더)은 `SYNO.Cal.Cal` v5. 이 NAS에는 Calendar가 설치되어 있다.

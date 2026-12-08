@@ -34,8 +34,7 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
     if (f.size > 5 * 1024 * 1024) { setError("이미지는 5MB 이하여야 합니다."); return; }
     setError(null); setAvatarFile(f); setPreview(URL.createObjectURL(f)); setRemoveAvatar(false);
   };
-  // A picture can be removed whenever one is shown: a custom upload (avatar_version > 0) or any picture the server serves
-  // for me (some accounts carry a DSM picture with version 0). A freshly picked file is just dropped instead.
+  // A picture is shown only for avatar_version > 0 (as in the official client). A freshly picked file is just dropped instead.
   const hasAvatar = (user?.avatar_version ?? 0) > 0 || !!avatarUrl;
   const clearAvatar = () => {
     if (fileInput.current) fileInput.current.value = "";

@@ -5,7 +5,7 @@ import { useUploads } from "../store/upload";
 
 const EXT: Record<string, string> = { plaintext: "txt", javascript: "js", typescript: "ts", python: "py", json: "json", bash: "sh", sql: "sql", yaml: "yml", xml: "xml", css: "css", java: "java", csharp: "cs", cpp: "cpp", go: "go", rust: "rs", markdown: "md" };
 
-export function SnippetDialog({ channelId, onClose }: { channelId: number; onClose: () => void }) {
+export function SnippetDialog({ channelId, threadId, onClose }: { channelId: number; threadId?: number; onClose: () => void }) {
   const start = useUploads((s) => s.start);
   const [title, setTitle] = useState("");
   const [lang, setLang] = useState("plaintext");
@@ -16,7 +16,7 @@ export function SnippetDialog({ channelId, onClose }: { channelId: number; onClo
     const base = title.trim() || "snippet";
     const fileName = /\.[a-z0-9]+$/i.test(base) ? base : `${base}.${EXT[lang] ?? "txt"}`;
     onClose();
-    await start(channelId, { bytes: new TextEncoder().encode(content), fileName, message: message.trim() || undefined });
+    await start(channelId, { threadId, bytes: new TextEncoder().encode(content), fileName, message: message.trim() || undefined });
   };
 
   return (

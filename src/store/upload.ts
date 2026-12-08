@@ -59,7 +59,7 @@ export const useUploads = create<UploadState>((set) => ({
         uploadId: id,
       });
       // Inserting the post fires chat:post-created, which dismisses this bar; the socket may already have done so.
-      if (post?.post_id) useChat.getState().onPostCreate(channelId, { ...post, channel_id: channelId });
+      if (post?.post_id) useChat.getState().onPostCreate(channelId, { ...post, channel_id: channelId, ...(src.threadId ? { thread_id: src.threadId } : {}) });
       if (useUploads.getState().items[id]) {
         set((s) => (s.items[id] ? { items: { ...s.items, [id]: { ...s.items[id], status: "done", sent: s.items[id].total } } } : {}));
         setTimeout(() => useUploads.getState().dismiss(id), 800);

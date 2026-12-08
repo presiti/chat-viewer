@@ -7,11 +7,41 @@ import { chat, files } from "../../api/client";
 import { channelLabel, useChat } from "../../store/chat";
 import { useSession } from "../../store/session";
 import { useToast } from "../../store/toast";
+import { useUi } from "../../store/ui";
+import { localIndex } from "../../store/index";
+import { isPopout } from "../../lib/platform";
 import { ChannelIcon } from "../ChannelIcon";
 import { Dialog, fieldClass, ghostBtn, primaryBtn } from "../Dialog";
 import { safeFileName } from "../ImageViewer";
 
 type Mode = "all" | "image";
+
+/**
+ * Puts the forwarded copy into the target chat right away. The request carries this app's socket id, so waiting for
+ * the socket is not enough, and a chat that was opened earlier keeps showing its cached page.
+ */
+function showForwarded(channelId: number, sent: Post | undefined) {
+  if (!sent?.post_id) return;
+  const store = useChat.getState();
+  // Defaults first: a bare answer must still count as my own message (no unread mark, right avatar and time).
+  const session = useSession.getState();
+  const post = { creator_id: session.info?.user_id ?? 0, create_at: session.serverNow(), message: "", comment_count: 0, thread_id: 0, ...(sent as Partial<Post>), channel_id: channelId } as Post;
+  store.onPostCreate(channelId, post);
+  // The upload answer can be bare (no type or file details): fetch the full post.
+  if (post.type === undefined || (post.type === "file" && !post.file_props)) void store.refreshPost(channelId, post.post_id);
+  else void localIndex.upsert([post]);
+}
+
+/** Opens the chat the message was forwarded to, scrolled to the copy. */
+async function goToForwarded(channelId: number, postId: number | undefined) {
+  const ui = useUi.getState();
+  ui.setView("channel");
+  ui.openTab(channelId);
+  const store = useChat.getState();
+  if (postId) await store.jumpToPost(channelId, postId);
+  else await store.selectChannel(channelId);
+  await useChat.getState().markViewed(channelId);
+}
 
 /** Pick a chat and send this message there: the whole message (text and file), or just the image. */
 export function ForwardDialog({ post, onClose }: { post: Post; onClose: () => void }) {
@@ -40,20 +70,24 @@ export function ForwardDialog({ post, onClose }: { post: Post; onClose: () => vo
     if (target == null) return;
     setBusy(true);
     try {
+      let sent: Post | undefined;
       if (!isFile) {
-        await chat.createPost(target, post.message);
+        sent = await chat.createPost(target, post.message);
       } else {
         // A file is copied, not referenced: fetch it to a temp file, then upload that to the other chat.
         const tmp = await join(await tempDir(), `fwd-${Date.now()}-${safeFileName(fp.name)}`);
         const path = await files.download(post.post_id, tmp);
-        await files.upload({
+        sent = await files.upload({
           channelId: target, path, fileName: fp.name,
           message: mode === "all" && post.message ? post.message : undefined,
           uploadId: `fwd-${post.post_id}-${Date.now()}`,
         });
       }
+      showForwarded(target, sent);
       const t = channels[target];
-      useToast.getState().push("info", `${t ? channelLabel(t, users, me) : "채널"}에 전달했어요`);
+      const to = target, postId = sent?.post_id;
+      // A pop-out window holds one chat only, so it gets no link.
+      useToast.getState().push("info", `${t ? channelLabel(t, users, me) : "채널"}에 전달했어요`, isPopout ? undefined : { label: "대화방으로 이동", run: () => void goToForwarded(to, postId).catch(() => useToast.getState().push("error", "대화방을 열지 못했어요")) });
       onClose();
     } catch (e) {
       useToast.getState().push("error", `전달하지 못했어요: ${String((e as Error)?.message ?? e)}`);

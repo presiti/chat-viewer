@@ -1,14 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { BellOff, Bell, ChevronDown, ChevronRight, MessageSquare, Reply as ReplyIcon, SendHorizontal, Smile, X } from "lucide-react";
+import { BellOff, Bell, ChevronDown, ChevronRight, CodeSquare, Paperclip, MessageSquare, Reply as ReplyIcon, SendHorizontal, Smile, X } from "lucide-react";
 import { EditorContent } from "@tiptap/react";
-import { openExternal } from "../lib/external";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
+import { useUploads } from "../store/upload";
+import { usePendingFiles, queueBrowserFile, queuePath } from "../store/pending";
+import { PostContent, Reactions } from "./PostContent";
+import { PendingChips } from "./PendingChips";
+import { SnippetDialog } from "./SnippetDialog";
 import type { Post } from "../api/types";
 import { chat, describeSendError } from "../api/client";
 import { useChat, userLabel } from "../store/chat";
 import { useSession } from "../store/session";
 import { useUi } from "../store/ui";
-import { formatTime, renderMessageHtml } from "../lib/format";
+import { formatTime } from "../lib/format";
 import { docToMarkup } from "../lib/markup";
 import { useSynoEditor } from "./editor/useSynoEditor";
 import { SuggestPopup } from "./editor/SuggestPopup";
@@ -21,27 +26,30 @@ import { confirmAsk } from "../lib/confirm";
 
 function Reply({ post, isMine }: { post: Post; isMine: boolean }) {
   const user = useChat((s) => s.users[post.creator_id]);
-  const users = useChat((s) => s.users);
   const me = useSession((s) => s.info?.user_id);
   const onPostDelete = useChat((s) => s.onPostDelete);
   const retryReply = useChat((s) => s.retryReply);
   const discardReply = useChat((s) => s.discardReply);
-  const onClick = (e: React.MouseEvent) => { const a = (e.target as HTMLElement).closest("a"); if (a?.href) { e.preventDefault(); openExternal(a.href); } };
+  const toggleReaction = useChat((s) => s.toggleReaction);
+  const [picker, setPicker] = useState(false);
+  const pickerBtn = useRef<HTMLButtonElement>(null);
+  // Links and copy buttons are handled by the parent message row (the click bubbles up to it).
   const remove = async () => { if (!await confirmAsk("이 댓글을 삭제할까요?")) return; try { await chat.deletePost(post.post_id); onPostDelete(post.channel_id, post.post_id, post.thread_id); } catch (e) { alert(`삭제 실패: ${(e as { message?: string })?.message ?? e}`); } };
   return (
-    <div className={clsx("group/reply flex gap-3 py-1", post._pending && "opacity-60", post._failed && "bg-red-500/10")} onClick={onClick}>
+    <div className={clsx("group/reply flex gap-3 py-1", post._pending && "opacity-60", post._failed && "bg-red-500/10")}>
       <Avatar userId={post.creator_id} size={24} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2 leading-tight">
+        <div className="flex items-center gap-2 leading-tight">
           <span className={clsx("font-semibold text-[13px]", isMine && "text-[var(--accent)]")}>{userLabel(user)}</span>
           <span className="text-[11px] text-[var(--fg-muted)]">{formatTime(post.create_at)}</span>
+          {post.update_at > 0 && <span className="text-[11px] text-[var(--fg-muted)]">(편집됨)</span>}
+          {!post._pending && !post._failed && (
+            <button ref={pickerBtn} type="button" title="반응 추가" aria-label="반응 추가" className={clsx("text-[var(--fg-muted)] hover:text-[var(--accent)]", picker ? "opacity-100" : "opacity-0 group-hover/reply:opacity-100")} onMouseDown={(e) => e.stopPropagation()} onClick={() => setPicker((v) => !v)}><Smile className="w-3.5 h-3.5" /></button>
+          )}
           {post.creator_id === me && !post._pending && <button className="text-[11px] text-[var(--fg-muted)] opacity-0 group-hover/reply:opacity-100 hover:text-red-500" onClick={() => void remove()}>삭제</button>}
         </div>
-        {post.type === "file" ? (
-          <div className="text-[13px] text-[var(--fg-muted)]">파일: {post.file_props?.name}</div>
-        ) : (
-          <div className="msg-body text-[13.5px] leading-[1.5] whitespace-pre-wrap break-words" dangerouslySetInnerHTML={{ __html: renderMessageHtml(post.message, users) }} />
-        )}
+        <PostContent post={post} />
+        <Reactions post={post} />
         {post._failed && (
           <div className="mt-0.5 flex items-center gap-2 text-[11px] text-red-500">
             <span>전송 실패{post._error ? `: ${post._error}` : ""}</span>
@@ -50,37 +58,70 @@ function Reply({ post, isMine }: { post: Post; isMine: boolean }) {
           </div>
         )}
       </div>
+      {picker && (
+        <Popover anchor={pickerBtn.current} align="left">
+          <EmojiPicker onClose={() => setPicker(false)} onPick={(name) => { setPicker(false); void toggleReaction(post, name); }} />
+        </Popover>
+      )}
     </div>
   );
 }
 
 function ReplyBox({ channelId, threadId, autoFocus, onCancel }: { channelId: number; threadId: number; autoFocus?: boolean; onCancel: () => void }) {
   const sendReply = useChat((s) => s.sendReply);
+  const startUpload = useUploads((s) => s.start);
   const [error, setError] = useState<string | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [showSnippet, setShowSnippet] = useState(false);
   const emojiBtn = useRef<HTMLButtonElement>(null);
   const submitRef = useRef<() => void>(() => undefined);
-  const { editor, state, suggest, insertEmoji } = useSynoEditor({ placeholder: "댓글 달기…", onSubmit: () => submitRef.current() });
+  const { editor, state, suggest, insertEmoji } = useSynoEditor({
+    placeholder: "댓글 달기…",
+    onSubmit: () => submitRef.current(),
+    // Pasted images and files wait as attachments and go out with the reply.
+    onFiles: (files) => { for (const f of files) void queueBrowserFile(channelId, f, threadId); },
+  });
   useEffect(() => { if (autoFocus) editor?.commands.focus(); }, [autoFocus, editor]);
+  const pending = usePendingFiles((s) => s.items);
+  const attachments = useMemo(() => pending.filter((p) => p.channelId === channelId && p.threadId === threadId), [pending, channelId, threadId]);
   const submit = async () => {
     if (!editor) return;
     const msg = docToMarkup(editor.getJSON());
-    if (!msg) return;
+    const files = usePendingFiles.getState().items.filter((p) => p.channelId === channelId && p.threadId === threadId);
+    if (!msg && !files.length) return;
     editor.commands.clearContent();
     setError(null);
+    if (files.length) {
+      usePendingFiles.getState().clear(channelId, threadId);
+      // The first file carries the text; one at a time, like the channel composer.
+      for (const [i, a] of files.entries()) await startUpload(channelId, { threadId, path: a.path, bytes: a.bytes, fileName: a.fileName, message: i === 0 ? msg || undefined : undefined });
+      return;
+    }
     try { await sendReply(channelId, threadId, msg); } catch (e) { setError(`전송 실패: ${describeSendError(e)}`); }
   };
   submitRef.current = () => void submit();
+  const pickFiles = async () => {
+    const picked = await openFileDialog({ multiple: true, directory: false });
+    const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+    for (const p of paths) queuePath(channelId, p, threadId);
+    editor?.commands.focus();
+  };
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape" && !suggest && !showEmoji) { e.stopPropagation(); onCancel(); }
+    if (e.key === "Escape" && !suggest && !showEmoji && !showSnippet) { e.stopPropagation(); onCancel(); }
   };
   return (
-    <div className="relative mt-1" onKeyDown={onKeyDown}>
-      <div className="flex items-end gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] focus-within:border-[var(--accent)] pl-3 pr-1 py-1">
-        <EditorContent editor={editor} className="flex-1 min-w-0 max-h-[160px] overflow-y-auto text-[13.5px]" />
-        <IconButton ref={emojiBtn} size="sm" label="이모지" active={showEmoji} onMouseDown={(e) => e.stopPropagation()} onClick={() => setShowEmoji((v) => !v)}><Smile /></IconButton>
-        <IconButton size="sm" label="댓글 보내기 (Enter)" disabled={state.empty} onMouseDown={(e) => { e.preventDefault(); void submit(); }}><SendHorizontal /></IconButton>
-        <IconButton size="sm" label="닫기 (Esc)" onMouseDown={(e) => { e.preventDefault(); onCancel(); }}><X /></IconButton>
+    <div className="relative mt-1" onKeyDown={onKeyDown} data-reply-thread={threadId}>
+      {showSnippet && <SnippetDialog channelId={channelId} threadId={threadId} onClose={() => setShowSnippet(false)} />}
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] focus-within:border-[var(--accent)]">
+        <div className="flex items-end gap-1 pl-3 pr-1 py-1">
+          <EditorContent editor={editor} className="flex-1 min-w-0 max-h-[160px] overflow-y-auto text-[13.5px]" />
+          <IconButton ref={emojiBtn} size="sm" label="이모지" active={showEmoji} onMouseDown={(e) => e.stopPropagation()} onClick={() => setShowEmoji((v) => !v)}><Smile /></IconButton>
+          <IconButton size="sm" label="파일 첨부" onClick={() => void pickFiles()}><Paperclip /></IconButton>
+          <IconButton size="sm" label="스니펫" onClick={() => setShowSnippet(true)}><CodeSquare /></IconButton>
+          <IconButton size="sm" label="댓글 보내기 (Enter)" disabled={state.empty && attachments.length === 0} onMouseDown={(e) => { e.preventDefault(); void submit(); }}><SendHorizontal /></IconButton>
+          <IconButton size="sm" label="닫기 (Esc)" onMouseDown={(e) => { e.preventDefault(); onCancel(); }}><X /></IconButton>
+        </div>
+        <PendingChips files={attachments} />
       </div>
       {showEmoji && <Popover anchor={emojiBtn.current} align="right" side="top"><EmojiPicker onClose={() => setShowEmoji(false)} onPick={(n, c) => { insertEmoji(n, c); setShowEmoji(false); }} /></Popover>}
       <SuggestPopup suggest={suggest} className="absolute left-0 bottom-[calc(100%+2px)]" />
@@ -146,7 +187,7 @@ export function ThreadReplies({ post, forceOpen, onCloseReply }: { post: Post; f
       {open && (
         <div className="mt-1 pl-3 border-l-2 border-[var(--border)]">
           {thread?.loading && !thread.loaded && <MessageSkeleton rows={Math.min(count, 2) || 1} compact />}
-          {thread?.items.map((r) => <Reply key={r.post_id} post={r} isMine={r.creator_id === me} />)}
+          {thread?.items.map((r) => <Reply key={r.post_id} post={{ ...r, channel_id: r.channel_id || post.channel_id, thread_id: post.post_id }} isMine={r.creator_id === me} />)}
           {writing ? (
             <ReplyBox channelId={post.channel_id} threadId={post.post_id} autoFocus onCancel={closeReply} />
           ) : (

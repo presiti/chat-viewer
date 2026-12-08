@@ -32,7 +32,7 @@ import { ArchiveViewer } from "./ArchiveViewer";
 import { ChannelTabs } from "../components/ChannelTabs";
 import { UserCardHost } from "../components/UserCard";
 import { ImageViewerHost } from "../components/ImageViewer";
-import { MarkdownViewerHost } from "../components/MarkdownViewer";
+import { TextViewerHost } from "../components/TextViewer";
 import { WhatsNew } from "../components/WhatsNew";
 import { About } from "./About";
 import { listen, emit } from "@tauri-apps/api/event";
@@ -161,7 +161,9 @@ export function Main() {
         setDragging(false);
         const id = useChat.getState().activeChannelId;
         if (!id || useUi.getState().view !== "channel") return;
-        for (const path of p.paths) queuePath(id, path);
+        // 답글 입력창에 커서가 있으면 그 답글에 첨부한다.
+        const reply = Number(document.activeElement?.closest<HTMLElement>("[data-reply-thread]")?.dataset.replyThread) || undefined;
+        for (const path of p.paths) queuePath(id, path, reply);
       }
     }).then((u) => { if (cancelled) u(); else unlisten = u; }).catch(() => null);
     return () => { cancelled = true; unlisten?.(); };
@@ -276,7 +278,7 @@ export function Main() {
           <SearchPalette />
           <UserCardHost />
           <ImageViewerHost />
-          <MarkdownViewerHost />
+          <TextViewerHost />
       {!isPopout && <WhatsNew />}
         </div>
       </div>
@@ -296,7 +298,7 @@ export function Main() {
       <SearchPalette />
       <UserCardHost />
       <ImageViewerHost />
-      <MarkdownViewerHost />
+      <TextViewerHost />
       {!isPopout && <WhatsNew />}
       </div>
     </div>

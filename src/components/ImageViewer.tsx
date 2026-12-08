@@ -46,9 +46,13 @@ interface Props {
  * to the image being shown so the conversation around it is visible when the viewer closes.
  */
 export function ImageViewer({ channelId, postId, onClose, standalone }: Props) {
-  const items = useChat((s) => s.posts[channelId]?.items);
-  const hasMore = useChat((s) => !!s.posts[channelId]?.hasMore);
-  const hasNewer = useChat((s) => !!s.posts[channelId]?.hasNewer);
+  const channelItems = useChat((s) => s.posts[channelId]?.items);
+  // An image in a reply is not part of the channel page: walk that thread's images instead.
+  const threadItems = useChat((s) => (s.posts[channelId]?.items.some((p) => p.post_id === postId) ? undefined : Object.values(s.threads).find((t) => t.items.some((p) => p.post_id === postId))?.items));
+  const inThread = !!threadItems;
+  const items = threadItems ?? channelItems;
+  const hasMore = useChat((s) => !!s.posts[channelId]?.hasMore) && !inThread;
+  const hasNewer = useChat((s) => !!s.posts[channelId]?.hasNewer) && !inThread;
   const show = useImageViewer((s) => s.show);
   const images = (items ?? []).filter(isImagePost);
   const index = images.findIndex((p) => p.post_id === postId);
@@ -72,12 +76,14 @@ export function ImageViewer({ channelId, postId, onClose, standalone }: Props) {
     busy.current = true;
     try {
       const pick = () => {
-        const list = (useChat.getState().posts[channelId]?.items ?? []).filter(isImagePost);
+        const s = useChat.getState();
+        const source = inThread ? Object.values(s.threads).find((t) => t.items.some((p) => p.post_id === useImageViewer.getState().postId))?.items : s.posts[channelId]?.items;
+        const list = (source ?? []).filter(isImagePost);
         const i = list.findIndex((p) => p.post_id === useImageViewer.getState().postId);
         return i >= 0 ? list[i + dir] : undefined;
       };
       let next = pick();
-      if (!next) {
+      if (!next && !inThread) {
         setFetching(dir < 0 ? "older" : "newer");
         for (let n = 0; n < MAX_PAGES_PER_STEP && !next; n++) {
           const b = useChat.getState().posts[channelId];
@@ -91,7 +97,7 @@ export function ImageViewer({ channelId, postId, onClose, standalone }: Props) {
       }
       if (next) show(next.post_id);
     } finally { busy.current = false; }
-  }, [channelId, show]);
+  }, [channelId, show, inThread]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -134,7 +140,7 @@ export function ImageViewer({ channelId, postId, onClose, standalone }: Props) {
           <span className="mr-auto truncate text-white/70 text-[12px] max-w-[50vw]" title={name}>{name}</span>
           {counter && <span className="text-white/50 text-[12px] tabular-nums mr-1">{counter}</span>}
           {post && <IconButton label="다운로드" className="text-white hover:bg-white/15 hover:text-white" onClick={() => void downloadPost(post)}><Download /></IconButton>}
-          {!standalone && !isMobileOS && <IconButton label="새 창에서 열기" className="text-white hover:bg-white/15 hover:text-white" onClick={() => { void openImageWindow(channelId, postId, name || "이미지"); onClose(); }}><AppWindow /></IconButton>}
+          {!standalone && !isMobileOS && !inThread && <IconButton label="새 창에서 열기" className="text-white hover:bg-white/15 hover:text-white" onClick={() => { void openImageWindow(channelId, postId, name || "이미지"); onClose(); }}><AppWindow /></IconButton>}
           <IconButton label="닫기 (Esc)" className="text-white hover:bg-white/15 hover:text-white" onClick={onClose}><X /></IconButton>
         </div>
         {src ? (

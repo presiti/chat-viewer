@@ -179,6 +179,9 @@ async function deliverReply(channelId: number, threadId: number, tempId: number,
   }
 }
 
+/** 댓글 수에 이미 반영한 답글. 파일 답글은 업로드 응답과 소켓으로 두 번 도착한다. */
+const countedReplies = new Set<number>();
+
 export const useChat = create<ChatState>((set, get) => ({
   ready: false,
   error: null,
@@ -312,6 +315,12 @@ export const useChat = create<ChatState>((set, get) => ({
     if (cached !== undefined) return cached || null;
     const u = get().users[userId];
     if (!u) return null;
+    // Like the official client: version 0 means "no picture", so draw initials. The server still answers the picture
+    // request for such users (an old upload or the DSM account picture), which kept removed pictures on screen.
+    if (!u.avatar_version) {
+      set((s) => ({ avatarUrls: { ...s.avatarUrls, [userId]: "" } }));
+      return null;
+    }
     try {
       const url = await chat.avatarUrl(u);
       set((s) => ({ avatarUrls: { ...s.avatarUrls, [userId]: url } }));
@@ -594,13 +603,17 @@ export const useChat = create<ChatState>((set, get) => ({
       if (post.thread_id && post.thread_id !== post.post_id) {
         // Thread reply: bump the parent's comment count and append to the loaded thread.
         const t = s.threads[post.thread_id];
-        const already = t?.items.some((p) => p.post_id === post.post_id);
-        const items = c.items.map((p) => (p.post_id === post.thread_id && !already ? { ...p, comment_count: p.comment_count + 1, last_comment_at: post.create_at } : p));
+        const already = countedReplies.has(post.post_id) || !!t?.items.some((p) => p.post_id === post.post_id);
+        countedReplies.add(post.post_id);
+        // A file reply may first have arrived without thread_id and sit in the channel page: take it out.
+        const items = c.items.filter((p) => p.post_id !== post.post_id).map((p) => (p.post_id === post.thread_id && !already ? { ...p, comment_count: p.comment_count + 1, last_comment_at: post.create_at } : p));
         const threads = t && !already
           ? { ...s.threads, [post.thread_id]: { ...t, items: sortPosts([...t.items.filter((p) => !(p._pending && p.creator_id === post.creator_id && p.message === post.message)), { ...post, channel_id: channelId }]) } }
           : s.threads;
         return { channels, posts: { ...s.posts, [channelId]: { ...c, items } }, threads };
       }
+      // The socket skeleton of a reply we already placed in its thread must not show up in the channel.
+      if (countedReplies.has(post.post_id)) return { channels };
       // Replace an optimistic copy of our own message if one is still pending.
       const items = c.items.filter((p) => !(p._pending && p.creator_id === post.creator_id && p.message === post.message));
       return { channels, posts: { ...s.posts, [channelId]: { ...c, items: sortPosts([...items, { ...post, channel_id: channelId }]) } } };
@@ -617,6 +630,20 @@ export const useChat = create<ChatState>((set, get) => ({
       const post = channelId ? { ...incoming, channel_id: channelId } : incoming;
       const out: Partial<ChatState> = {};
       const c = channelId ? s.posts[channelId] : undefined;
+      // A file reply arrives first as a skeleton without thread_id and lands in the channel page. Once the update
+      // says it is a reply, move it under its parent.
+      const skeleton = c?.items.find((p) => p.post_id === post.post_id && p.type === undefined);
+      if (c && channelId && skeleton && post.thread_id && post.thread_id !== post.post_id) {
+        const already = countedReplies.has(post.post_id);
+        countedReplies.add(post.post_id);
+        const reply = { ...skeleton, ...post, channel_id: channelId };
+        const items = c.items.filter((p) => p.post_id !== post.post_id).map((p) => (p.post_id === post.thread_id && !already ? { ...p, comment_count: p.comment_count + 1, last_comment_at: reply.create_at } : p));
+        const t = s.threads[post.thread_id];
+        return {
+          posts: { ...s.posts, [channelId]: { ...c, items } },
+          ...(t ? { threads: { ...s.threads, [post.thread_id]: { ...t, items: sortPosts([...t.items.filter((p) => p.post_id !== post.post_id), reply]) } } } : {}),
+        };
+      }
       if (c && channelId) out.posts = { ...s.posts, [channelId]: { ...c, items: c.items.map((p) => (p.post_id === post.post_id ? { ...p, ...post } : p)) } };
       const t = post.thread_id ? s.threads[post.thread_id] : undefined;
       if (t) out.threads = { ...s.threads, [post.thread_id]: { ...t, items: t.items.map((p) => (p.post_id === post.post_id ? { ...p, ...post } : p)) } };
@@ -672,7 +699,13 @@ export const useChat = create<ChatState>((set, get) => ({
     }, 4100);
   },
 
-  onUserUpsert: (user) => set((s) => ({ users: { ...s.users, [user.user_id]: { ...(s.users[user.user_id] ?? {}), ...user } } })),
+  onUserUpsert: (user) => set((s) => {
+    const prev = s.users[user.user_id];
+    // A changed picture version means the cached picture URL is stale: drop it so the next render refetches.
+    const changed = prev && user.avatar_version !== undefined && user.avatar_version !== prev.avatar_version;
+    const avatarUrls = changed ? Object.fromEntries(Object.entries(s.avatarUrls).filter(([id]) => Number(id) !== user.user_id)) : s.avatarUrls;
+    return { users: { ...s.users, [user.user_id]: { ...(prev ?? {}), ...user } }, avatarUrls };
+  }),
 }));
 
 /** Display name for a channel; DMs and bot channels are named after the other member. */

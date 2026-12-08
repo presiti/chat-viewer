@@ -168,6 +168,8 @@ export const files = {
   readText: (postId: number) => invoke<string>("read_file_text", { postId }),
 };
 
+const LAUNCHED_AT = Date.now();
+
 export const mediaUrl = (api: string, method: string, version: number, params: Record<string, unknown>) =>
   invoke<string>("media_url", { api, method, version, params });
 
@@ -401,8 +403,10 @@ export const chat = {
     apiCall("SYNO.Chat.Post.Snippet", "set", 2, { post_id, ...fields }),
   fileUrl: (post_id: number) => mediaUrl("SYNO.Chat.Post.File", "get", 2, { post_id }),
 
+  // `t` changes on every app launch: the picture URL is otherwise identical between launches (same session, same
+  // avatar_version), and the webview's HTTP cache keeps serving a picture that was removed or replaced on the NAS.
   avatarUrl: (user: Pick<User, "user_id" | "avatar_version">, size: "small" | "large" = "small") =>
-    mediaUrl("SYNO.Chat.User.Avatar", "get", 1, { user_id: user.user_id, type: size, v: user.avatar_version }),
+    mediaUrl("SYNO.Chat.User.Avatar", "get", 1, { user_id: user.user_id, type: size, v: user.avatar_version, t: LAUNCHED_AT }),
 
   thumbnailUrl: (post_id: number) =>
     mediaUrl("SYNO.Chat.Post.File", "thumbnail", 2, { post_id, type: "large" }),
