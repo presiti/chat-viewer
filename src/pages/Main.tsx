@@ -41,6 +41,17 @@ import { isCompactNow, isMacDesktop, isMobileOS, isPopout, openChatWindow, popou
 
 const LAST_CHANNEL_KEY = "chat-viewer:last-channel";
 
+/** With the tab bar on, a chat sent to its own window leaves the bar and the neighbouring tab takes over, like dragging a browser tab out. */
+function moveTabToWindow(channelId: number, compact: boolean) {
+  const ui = useUi.getState();
+  const { enabled, open } = ui.channelTabs;
+  if (!enabled || !open.includes(channelId)) return;
+  const i = open.indexOf(channelId);
+  const next = open[i + 1] ?? open[i - 1];
+  ui.closeTab(channelId);
+  if (next && !compact) void useChat.getState().selectChannel(next);
+}
+
 export function Main() {
   const ready = useChat((s) => s.ready);
   const error = useChat((s) => s.error);
@@ -68,6 +79,7 @@ export function Main() {
   const openSearch = useSearch((s) => s.openWith);
   const searchOpen = useSearch((s) => s.open);
   const [dragging, setDragging] = useState(false);
+  const [overReply, setOverReply] = useState(false); // dragging over a reply box: it gets the files, not the channel
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -155,14 +167,27 @@ export function Main() {
     let cancelled = false;
     getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
-      if (p.type === "enter" || p.type === "over") setDragging(true);
-      else if (p.type === "leave") setDragging(false);
+      // The reply box under the pointer (if any) receives the files; its outline shows that while dragging.
+      const replyAt = () => {
+        const pos = "position" in p ? p.position : null;
+        if (!pos) return null;
+        const k = window.devicePixelRatio || 1;
+        return document.elementFromPoint(pos.x / k, pos.y / k)?.closest<HTMLElement>("[data-reply-thread]") ?? null;
+      };
+      document.querySelectorAll(".reply-drop").forEach((el) => el.classList.remove("reply-drop"));
+      if (p.type === "enter" || p.type === "over") {
+        const box = replyAt();
+        box?.classList.add("reply-drop");
+        setOverReply(!!box);
+        setDragging(true);
+      }
+      else if (p.type === "leave") { setDragging(false); setOverReply(false); }
       else if (p.type === "drop") {
+        const reply = Number(replyAt()?.dataset.replyThread) || undefined;
         setDragging(false);
+        setOverReply(false);
         const id = useChat.getState().activeChannelId;
         if (!id || useUi.getState().view !== "channel") return;
-        // 답글 입력창에 커서가 있으면 그 답글에 첨부한다.
-        const reply = Number(document.activeElement?.closest<HTMLElement>("[data-reply-thread]")?.dataset.replyThread) || undefined;
         for (const path of p.paths) queuePath(id, path, reply);
       }
     }).then((u) => { if (cancelled) u(); else unlisten = u; }).catch(() => null);
@@ -217,7 +242,7 @@ export function Main() {
               <button type="button" onClick={() => toggleInfo(panel === "info" && infoTab !== "members" ? infoTab : "about")} title="채널 정보: 정보·고정·파일·링크·투표 (⌘I)" className={clsx("inline-flex items-center gap-1.5 h-8 rounded-md px-2.5 text-[12.5px] border transition-colors", panel === "info" && infoTab !== "members" ? "bg-[var(--accent)]/12 text-[var(--accent)] border-transparent" : "text-[var(--fg-muted)] border-[var(--border)] hover:bg-[var(--hover)] hover:text-[var(--fg)]")}>
                 <Info className="w-4 h-4" /><span className="max-[720px]:hidden">정보</span>
               </button>
-              {!isPopout && !isMobileOS && <IconButton label="새 창에서 열기" onClick={() => { void openChatWindow(channel.channel_id, channelLabel(channel, users, me)); setRightPanel("none"); if (compact) setMobileScreen("list"); useChat.setState({ activeChannelId: null }); /* the chat lives in the other window now */ }}><AppWindow /></IconButton>}
+              {!isPopout && !isMobileOS && <IconButton label="새 창에서 열기" onClick={() => { void openChatWindow(channel.channel_id, channelLabel(channel, users, me)); setRightPanel("none"); if (compact) setMobileScreen("list"); useChat.setState({ activeChannelId: null }); /* the chat lives in the other window now */ moveTabToWindow(channel.channel_id, compact); }}><AppWindow /></IconButton>}
               <IconButton label={muted ? "알림 켜기" : "알림 끄기"} onClick={() => void toggleMute()}>{muted ? <BellOff /> : <Bell />}</IconButton>
             </div>
           </>
@@ -238,7 +263,7 @@ export function Main() {
       ) : (
         <MovedNotice />
       )}
-      {dragging && activeId && (
+      {dragging && !overReply && activeId && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--accent)]/10 border-4 border-dashed border-[var(--accent)] pointer-events-none">
           <div className="rounded-lg bg-[var(--bg)] px-5 py-3 text-[14px] shadow-lg">여기에 놓으면 첨부됩니다 (메시지와 함께 전송)</div>
         </div>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { BookOpen, Download, Maximize2, Settings2 } from "lucide-react";
 import type { Post } from "../api/types";
-import { chat } from "../api/client";
+import { chat, files } from "../api/client";
 import { useChat, userBadge, userLabel } from "../store/chat";
 import { useSession } from "../store/session";
 import { formatBytes, renderMessageHtml } from "../lib/format";
@@ -50,10 +50,29 @@ function ImageAttachment({ post }: { post: Post }) {
   );
 }
 
+/** Copies the whole snippet (not just the preview shown in the list). */
+function SnippetCopy({ post, whole }: { post: Post; whole: boolean }) {
+  const [label, setLabel] = useState("복사");
+  const copy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setLabel("복사 중…");
+    try {
+      const text = whole ? post.file_props?.snippet_preview ?? "" : await files.readText(post.post_id);
+      await navigator.clipboard.writeText(text);
+      setLabel("복사됨");
+    } catch { setLabel("복사 실패"); }
+    setTimeout(() => setLabel("복사"), 1400);
+  };
+  return <button className="copy-btn" type="button" onClick={(e) => void copy(e)}>{label}</button>;
+}
+
 /** 스니펫은 목록에서 앞부분만 보여 주고, 전체는 큰 창(TextViewer)에서 연다. */
 function SnippetAttachment({ post }: { post: Post }) {
   const fp = post.file_props!;
   const lang = langFromFilename(fp.name);
+  const preview = fp.snippet_preview ?? "";
+  // The list only holds the server's preview; the copy button fetches the whole file when it is bigger.
+  const truncated = (fp.size ?? 0) > new TextEncoder().encode(preview).length + 16;
   return (
     <div className="msg-body max-w-[720px]">
       <div className="flex items-center justify-between rounded-t-lg border border-b-0 border-[var(--border)] bg-[var(--bg-muted)] pl-3 pr-1 py-0.5 text-[12px]">
@@ -65,8 +84,8 @@ function SnippetAttachment({ post }: { post: Post }) {
         </span>
       </div>
       <pre className="code-block !mt-0 !rounded-t-none" data-lang={lang ?? ""}>
-        <button className="copy-btn" data-copy type="button">복사</button>
-        <code dangerouslySetInnerHTML={{ __html: highlight(fp.snippet_preview ?? "", lang) }} />
+        <SnippetCopy post={post} whole={!truncated} />
+        <code dangerouslySetInnerHTML={{ __html: highlight(preview, lang) }} />
       </pre>
     </div>
   );

@@ -52,6 +52,17 @@ export function Composer({ channelId, placeholder }: { channelId: number; placeh
     editor.commands.focus("end");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, editor]);
+  // A send with files that failed comes back: the typed text returns to the input (the files return as attachments).
+  useEffect(() => {
+    const onFailed = (ev: Event) => {
+      const d = (ev as CustomEvent<{ channelId: number; threadId?: number; message?: string }>).detail;
+      if (!editor || d.channelId !== channelId || d.threadId || !d.message || !editor.isEmpty) return;
+      editor.commands.setContent(markupToEditorHtml(d.message, useChat.getState().users));
+      editor.commands.focus("end");
+    };
+    window.addEventListener("chat:upload-failed", onFailed);
+    return () => window.removeEventListener("chat:upload-failed", onFailed);
+  }, [editor, channelId]);
   const cancelEdit = () => { setEditingPost(null); editor?.commands.clearContent(); };
 
   const pending = usePendingFiles((s) => s.items);

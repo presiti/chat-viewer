@@ -18,6 +18,8 @@ use session::Session;
 pub struct AppState {
     index: index::Index,
     http: reqwest::Client,
+    /// Same server, no total time limit: for uploads and downloads of any size.
+    transfer: reqwest::Client,
     session: Mutex<Option<Session>>,
     socket: Mutex<Option<socket::SocketHandle>>,
     conn_id: socket::SharedConnId,
@@ -150,7 +152,7 @@ async fn media_url(
 #[tauri::command]
 async fn upload_post(app: AppHandle, state: State<'_, AppState>, req: upload::UploadRequest) -> Result<Value> {
     let sess = state.session().await?;
-    upload::upload(&app, &state.http, &sess, req).await
+    upload::upload(&app, &state.transfer, &sess, req).await
 }
 
 #[tauri::command]
@@ -168,7 +170,7 @@ async fn read_file_text(state: State<'_, AppState>, post_id: i64) -> Result<Stri
 #[tauri::command]
 async fn download_file(app: AppHandle, state: State<'_, AppState>, post_id: i64, save_path: String) -> Result<String> {
     let sess = state.session().await?;
-    upload::download(&app, &state.http, &sess, post_id, &save_path).await
+    upload::download(&app, &state.transfer, &sess, post_id, &save_path).await
 }
 
 #[tauri::command]
@@ -286,6 +288,7 @@ pub fn run() {
             app.manage(AppState {
                 index: index::Index::new(data_dir),
                 http: api::build_http_client(),
+                transfer: api::build_transfer_client(),
                 session: Mutex::new(None),
                 socket: Mutex::new(None),
                 conn_id: Arc::new(Mutex::new(None)),

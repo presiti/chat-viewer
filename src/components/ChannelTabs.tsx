@@ -6,6 +6,7 @@ import { channelLabel, useChat } from "../store/chat";
 import { useSession } from "../store/session";
 import { useUi } from "../store/ui";
 import { ChannelIcon } from "./ChannelIcon";
+import { TabBarMenu, type TabBarMenuState } from "./TabBarMenu";
 
 /**
  * Experimental browser-style tab strip: every channel you open becomes a tab (newest on the right).
@@ -24,7 +25,7 @@ export function ChannelTabs() {
   const me = useSession((s) => s.info?.user_id);
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
-
+  const [menu, setMenu] = useState<TabBarMenuState | null>(null);
   const list = useMemo(() => tabs.open.map((id) => channels[id]).filter((c): c is Channel => !!c), [tabs.open, channels]);
   if (!tabs.enabled) return null;
 
@@ -52,8 +53,10 @@ export function ChannelTabs() {
   const icon = (c: Channel) => <ChannelIcon ch={c} me={me} size={14} dm="avatar" />;
 
   return (
-    <div className="titlebar-drag shrink-0 flex items-end gap-[2px] px-2 pt-1.5 bg-[var(--bg-muted)] border-b border-[var(--border)] overflow-x-auto no-scrollbar">
-      {list.length === 0 && <span className="px-3 py-1.5 text-[12px] text-[var(--fg-muted)]">채널을 열면 여기에 탭이 생깁니다 (실험 기능)</span>}
+    <div
+      onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, tab: (e.target as HTMLElement).closest<HTMLElement>("[data-tab-id]")?.dataset.tabId ? Number((e.target as HTMLElement).closest<HTMLElement>("[data-tab-id]")!.dataset.tabId) : null }); }}
+      className="titlebar-drag shrink-0 flex items-end gap-[2px] px-2 pt-1.5 bg-[var(--bg-muted)] border-b border-[var(--border)] overflow-x-auto no-scrollbar">
+      {list.length === 0 && <span className="px-3 py-1.5 text-[12px] text-[var(--fg-muted)]">채널을 열면 여기에 탭이 생깁니다</span>}
       {list.map((c) => {
         const active = view === "channel" && c.channel_id === activeId;
         const mentions = c.unread_mention + c.unread_mention_comment;
@@ -84,6 +87,7 @@ export function ChannelTabs() {
           </div>
         );
       })}
+      {menu && <TabBarMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
   );
 }

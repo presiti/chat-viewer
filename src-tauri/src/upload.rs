@@ -7,6 +7,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter};
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::api;
 use crate::error::{AppError, Result};
@@ -34,23 +35,38 @@ pub struct Progress<'a> {
 const CHUNK: usize = 256 * 1024;
 
 pub async fn upload(app: &AppHandle, http: &reqwest::Client, session: &Session, req: UploadRequest) -> Result<Value> {
-    let data: Vec<u8> = match (&req.path, req.bytes) {
-        (Some(p), _) => tokio::fs::read(p).await.map_err(|e| AppError::Other(format!("read {p}: {e}")))?,
-        (None, Some(b)) => b,
+    // Read the file piece by piece while sending: a multi-GB file must not be loaded into memory (twice) first.
+    let (reader, total): (Box<dyn AsyncRead + Unpin + Send>, u64) = match (&req.path, req.bytes) {
+        (Some(p), _) => {
+            let f = tokio::fs::File::open(p).await.map_err(|e| AppError::Other(format!("read {p}: {e}")))?;
+            let len = f.metadata().await.map_err(|e| AppError::Other(format!("read {p}: {e}")))?.len();
+            (Box::new(f), len)
+        }
+        (None, Some(b)) => {
+            let len = b.len() as u64;
+            (Box::new(std::io::Cursor::new(b)), len)
+        }
         _ => return Err(AppError::Other("upload needs a path or bytes".into())),
     };
-    let total = data.len() as u64;
     let mime = mime_guess::from_path(&req.file_name).first_or_octet_stream().to_string();
 
-    // Stream the body in chunks so we can report progress as reqwest pulls them.
     let app2 = app.clone();
     let id = req.upload_id.clone();
-    let mut sent: u64 = 0;
-    let chunks: Vec<Vec<u8>> = data.chunks(CHUNK).map(|c| c.to_vec()).collect();
-    let stream = futures_util::stream::iter(chunks).map(move |c| {
-        sent += c.len() as u64;
-        let _ = app2.emit("chat://upload-progress", Progress { id: &id, sent, total });
-        Ok::<_, std::io::Error>(c)
+    let stream = futures_util::stream::unfold((reader, 0u64), move |(mut r, sent)| {
+        let (app, id) = (app2.clone(), id.clone());
+        async move {
+            let mut buf = vec![0u8; CHUNK];
+            match r.read(&mut buf).await {
+                Ok(0) => None,
+                Ok(n) => {
+                    buf.truncate(n);
+                    let sent = sent + n as u64;
+                    let _ = app.emit("chat://upload-progress", Progress { id: &id, sent, total });
+                    Some((Ok::<_, std::io::Error>(buf), (r, sent)))
+                }
+                Err(e) => Some((Err(e), (r, sent))),
+            }
+        }
     });
     let part = reqwest::multipart::Part::stream_with_length(reqwest::Body::wrap_stream(stream), total)
         .file_name(req.file_name.clone())

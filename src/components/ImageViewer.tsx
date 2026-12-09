@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { AppWindow, ChevronLeft, ChevronRight, Download, Loader2, X } from "lucide-react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { chat, files } from "../api/client";
+import { chat } from "../api/client";
+import { useUploads } from "../store/upload";
 import type { Post } from "../api/types";
 import { useChat } from "../store/chat";
 import { isImagePost, useImageViewer } from "../store/imageViewer";
@@ -26,7 +27,7 @@ export async function downloadPost(post: Post) {
   const name = safeFileName(post.file_props?.name ?? `file-${post.post_id}`);
   const path = await saveDialog({ defaultPath: name });
   if (!path) return;
-  await files.download(post.post_id, path);
+  await useUploads.getState().download(post, path);
 }
 
 /** How many older/newer pages one arrow press may fetch while looking for the next image. */

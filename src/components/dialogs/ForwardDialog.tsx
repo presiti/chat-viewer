@@ -59,7 +59,7 @@ export function ForwardDialog({ post, onClose }: { post: Post; onClose: () => vo
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return Object.values(channels)
-      .filter((c) => c.is_joined && c.type !== "synobot")
+      .filter((c) => c.is_joined)
       .map((c) => ({ c, label: channelLabel(c, users, me) }))
       .filter((x) => !needle || x.label.toLowerCase().includes(needle))
       .sort((a, b) => b.c.last_post_at - a.c.last_post_at)
@@ -86,8 +86,9 @@ export function ForwardDialog({ post, onClose }: { post: Post; onClose: () => vo
       showForwarded(target, sent);
       const t = channels[target];
       const to = target, postId = sent?.post_id;
-      // A pop-out window holds one chat only, so it gets no link.
-      useToast.getState().push("info", `${t ? channelLabel(t, users, me) : "채널"}에 전달했어요`, isPopout ? undefined : { label: "대화방으로 이동", run: () => void goToForwarded(to, postId).catch(() => useToast.getState().push("error", "대화방을 열지 못했어요")) });
+      // No link when the copy went to the chat on screen, or from a pop-out window (it holds one chat only).
+      const here = useChat.getState().activeChannelId === to && useUi.getState().view === "channel";
+      useToast.getState().push("info", `${t ? channelLabel(t, users, me) : "채널"}에 전달했어요`, isPopout || here ? undefined : { label: "대화방으로 이동", run: () => void goToForwarded(to, postId).catch(() => useToast.getState().push("error", "대화방을 열지 못했어요")) });
       onClose();
     } catch (e) {
       useToast.getState().push("error", `전달하지 못했어요: ${String((e as Error)?.message ?? e)}`);
@@ -115,6 +116,7 @@ export function ForwardDialog({ post, onClose }: { post: Post; onClose: () => vo
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--fg-muted)]" />
           <input autoFocus className={clsx(fieldClass, "pl-8")} placeholder="전달할 채널·사람 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        {busy && isFile && <div className="text-[12px] text-[var(--fg-muted)]">파일을 전송 중입니다</div>}
         <div className="max-h-[260px] overflow-y-auto rounded-md border border-[var(--border)]">
           {list.length === 0 && <div className="px-3 py-6 text-center text-[13px] text-[var(--fg-muted)]">찾는 채널이 없어요</div>}
           {list.map(({ c, label }) => (

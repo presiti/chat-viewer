@@ -1,12 +1,11 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import clsx from "clsx";
 import { createPortal } from "react-dom";
-import { Bookmark, Copy, Forward, MessageSquare, MoreHorizontal, Pencil, Pin, Smile, Trash2, Loader2 } from "lucide-react";
+import { Bookmark, MessageSquare, MoreHorizontal, Pin, Smile, Loader2 } from "lucide-react";
 import { openExternal } from "../lib/external";
 import type { Post } from "../api/types";
 import { chat } from "../api/client";
 import { useChat, userBadge, userLabel } from "../store/chat";
-import { useSession } from "../store/session";
 import { formatTime } from "../lib/format";
 import { emojiFromShortname } from "../lib/emoji";
 import { Avatar } from "./Avatar";
@@ -17,10 +16,10 @@ import { ThreadReplies } from "./ThreadReplies";
 import { SystemMessage } from "./SystemMessage";
 import { openUserCard } from "./UserCard";
 import { Popover } from "./Popover";
+import { PostMoreMenu, useToggleStar } from "./PostMenu";
 import { ForwardDialog } from "./dialogs/ForwardDialog";
 import { useUi } from "../store/ui";
 import { ReadBadge } from "./ReadBadge";
-import { confirmAsk } from "../lib/confirm";
 
 interface Props {
   post: Post;
@@ -35,9 +34,7 @@ interface Props {
 export const MessageItem = memo(function MessageItem({ post, continued, isMine, flash, afterBreak }: Props) {
   const user = useChat((s) => s.users[post.creator_id]);
   const toggleReaction = useChat((s) => s.toggleReaction);
-  const me = useSession((s) => s.info?.user_id);
   const onPostUpdate = useChat((s) => s.onPostUpdate);
-  const onPostDelete = useChat((s) => s.onPostDelete);
   const setEditingPost = useUi((s) => s.setEditingPost);
   const [picker, setPicker] = useState(false);
   const [more, setMore] = useState(false);
@@ -46,13 +43,6 @@ export const MessageItem = memo(function MessageItem({ post, continued, isMine, 
   const pickerBtn = useRef<HTMLButtonElement>(null);
   const moreBtn = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (!more) return;
-    const close = () => setMore(false);
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [more]);
-
   const retrySend = useChat((s) => s.retrySend);
   const discardSend = useChat((s) => s.discardSend);
   const togglePin = async () => {
@@ -60,15 +50,7 @@ export const MessageItem = memo(function MessageItem({ post, continued, isMine, 
     onPostUpdate({ ...post, is_sticky: next, last_pin_at: next ? Date.now() : 0 });
     try { await chat.pinPost(post.post_id, next); } catch (e) { onPostUpdate(post); alert(`고정 실패: ${(e as { message?: string })?.message ?? e}`); }
   };
-  const toggleStar = async () => {
-    const next = !post.is_star;
-    onPostUpdate({ ...post, is_star: next });
-    try { await chat.starPost(post.post_id, next); } catch (e) { onPostUpdate(post); alert(`북마크 실패: ${(e as { message?: string })?.message ?? e}`); }
-  };
-  const remove = async () => {
-    if (!await confirmAsk("이 메시지를 삭제할까요?")) return;
-    try { await chat.deletePost(post.post_id); onPostDelete(post.channel_id, post.post_id); } catch (e) { alert(`삭제 실패: ${(e as { message?: string })?.message ?? e}`); }
-  };
+  const toggleStar = useToggleStar(post);
 
   const onClick = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
@@ -166,22 +148,7 @@ export const MessageItem = memo(function MessageItem({ post, continued, isMine, 
           <IconButton ref={moreBtn} size="sm" label="더보기" active={more} onMouseDown={(e) => e.stopPropagation()} onClick={() => setMore((v) => !v)}><MoreHorizontal /></IconButton>
         </div>
       )}
-      {more && (
-        <Popover anchor={moreBtn.current} align="right">
-        <div className="popover w-[170px] py-1 text-[13px]" onMouseDown={(e) => e.stopPropagation()}>
-          <button className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--hover)]" onClick={() => { void navigator.clipboard.writeText(post.message); setMore(false); }}><Copy className="w-4 h-4" /> 텍스트 복사</button>
-          {(post.type === "normal" || post.type === "file") && (
-            <button className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--hover)]" onClick={() => { setMore(false); setForwarding(true); }}><Forward className="w-4 h-4" /> 전달…</button>
-          )}
-          {post.creator_id === me && post.type === "normal" && (
-            <button className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--hover)]" onClick={() => { setEditingPost(post); setMore(false); }}><Pencil className="w-4 h-4" /> 편집</button>
-          )}
-          {post.creator_id === me && (
-            <button className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--hover)] text-red-500" onClick={() => { setMore(false); void remove(); }}><Trash2 className="w-4 h-4" /> 삭제</button>
-          )}
-        </div>
-        </Popover>
-      )}
+      {more && <PostMoreMenu post={post} anchor={moreBtn.current} onClose={() => setMore(false)} onEdit={() => setEditingPost(post)} onForward={() => setForwarding(true)} />}
       {forwarding && createPortal(<ForwardDialog post={post} onClose={() => setForwarding(false)} />, document.body)}
       {picker && (
         <Popover anchor={pickerBtn.current} align="right">

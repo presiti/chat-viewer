@@ -25,6 +25,16 @@ export type ManageTab = "sections" | "groups" | "hidden" | "notifications" | "ap
 
 interface UiState {
   sidebarCollapsed: boolean;
+  /** The sidebar shrinks to its icon rail and opens over the chat while the pointer is on it. */
+  sidebarAutoHide: boolean;
+  setSidebarAutoHide: (v: boolean) => void;
+  /** Auto-hide only: the sidebar was opened on purpose (click, shortcut, another page) and stays open until the chat is used again. */
+  sidebarPeek: boolean;
+  setSidebarPeek: (v: boolean) => void;
+  /** Channels whose tab was closed this session, newest last (for "닫은 탭 다시 열기"). */
+  closedTabs: number[];
+  reopenClosedTab: () => number | null;
+  closeTabs: (keep?: number) => void;
   /** Sidebar section keys (starred/channels/dms/bots) the user folded. */
   sectionsCollapsed: Record<string, boolean>;
   toggleSection: (key: string) => void;
@@ -63,8 +73,8 @@ interface UiState {
   /** Kakao-style "안 읽음 N" next to my messages (device-local; also needs the server's allow_read_status). */
   readReceipts: boolean;
   setReadReceipts: (v: boolean) => void;
-  /** Experimental browser-style channel tabs above the chat (device-local). */
-  channelTabs: { enabled: boolean; open: number[] };
+  /** Browser-style channel tabs above the chat (device-local; on by default). */
+  channelTabs: { enabled: boolean; open: number[]; /** The user picked on/off themselves; until then the default (on) applies. */ explicit?: boolean };
   setChannelTabsEnabled: (v: boolean) => void;
   openTab: (channelId: number) => void;
   closeTab: (channelId: number) => void;
@@ -106,7 +116,7 @@ interface UiState {
 }
 
 const KEY = "chat-viewer:ui";
-type Persisted = Pick<UiState, "sidebarCollapsed" | "rightPanel" | "threadsExpanded" | "threadOverrides" | "sectionsCollapsed" | "sidebar" | "appearance" | "channelTabs" | "railFolded" | "fileKinds" | "desktopNotify" | "replyNotify" | "readReceipts">;
+type Persisted = Pick<UiState, "sidebarCollapsed" | "sidebarAutoHide" | "rightPanel" | "threadsExpanded" | "threadOverrides" | "sectionsCollapsed" | "sidebar" | "appearance" | "channelTabs" | "railFolded" | "fileKinds" | "desktopNotify" | "replyNotify" | "readReceipts">;
 const load = (): Partial<Persisted> => {
   try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; }
 };
@@ -114,7 +124,7 @@ const persist = (s: Persisted) => {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignore */ }
 };
 
-const snapshot = (s: UiState): Persisted => ({ sidebarCollapsed: s.sidebarCollapsed, rightPanel: s.rightPanel, threadsExpanded: s.threadsExpanded, threadOverrides: s.threadOverrides, sectionsCollapsed: s.sectionsCollapsed, sidebar: s.sidebar, appearance: s.appearance, channelTabs: s.channelTabs, railFolded: s.railFolded, fileKinds: s.fileKinds, desktopNotify: s.desktopNotify, replyNotify: s.replyNotify, readReceipts: s.readReceipts });
+const snapshot = (s: UiState): Persisted => ({ sidebarCollapsed: s.sidebarCollapsed, sidebarAutoHide: s.sidebarAutoHide, rightPanel: s.rightPanel, threadsExpanded: s.threadsExpanded, threadOverrides: s.threadOverrides, sectionsCollapsed: s.sectionsCollapsed, sidebar: s.sidebar, appearance: s.appearance, channelTabs: s.channelTabs, railFolded: s.railFolded, fileKinds: s.fileKinds, desktopNotify: s.desktopNotify, replyNotify: s.replyNotify, readReceipts: s.readReceipts });
 const loadDesktopNotify = (): DesktopNotify => {
   const saved = (load().desktopNotify ?? {}) as Partial<DesktopNotify> & { enabled?: boolean };
   // Older builds stored `enabled`; map it onto the three-way mode.
@@ -133,6 +143,19 @@ const loadSidebar = (): SidebarPrefs => {
 
 export const useUi = create<UiState>((set, get) => ({
   sidebarCollapsed: load().sidebarCollapsed ?? false,
+  sidebarAutoHide: load().sidebarAutoHide ?? false,
+  setSidebarAutoHide: (sidebarAutoHide) => { set({ sidebarAutoHide }); persist(snapshot(get())); },
+  sidebarPeek: false,
+  setSidebarPeek: (sidebarPeek) => set({ sidebarPeek }),
+  closedTabs: [],
+  reopenClosedTab: () => {
+    const id = get().closedTabs[get().closedTabs.length - 1] ?? null;
+    if (id == null) return null;
+    set((s) => ({ closedTabs: s.closedTabs.slice(0, -1) }));
+    get().openTab(id);
+    return id;
+  },
+  closeTabs: (keep) => { set((s) => ({ closedTabs: [...s.closedTabs, ...s.channelTabs.open.filter((id) => id !== keep)].slice(-30), channelTabs: { ...s.channelTabs, open: s.channelTabs.open.filter((id) => id === keep) } })); persist(snapshot(get())); },
   rightPanel: "none", // never restored: the panel is a transient view of one conversation
   infoTab: "about",
   view: "channel",
@@ -201,8 +224,8 @@ export const useUi = create<UiState>((set, get) => ({
     });
     persist(snapshot(get()));
   },
-  channelTabs: { enabled: false, open: [], ...(load().channelTabs ?? {}) },
-  setChannelTabsEnabled: (enabled) => { set((s) => ({ channelTabs: { ...s.channelTabs, enabled } })); persist(snapshot(get())); },
+  channelTabs: (() => { const saved = load().channelTabs; return { open: [], ...saved, enabled: saved?.explicit ? saved.enabled : true }; })(),
+  setChannelTabsEnabled: (enabled) => { set((s) => ({ channelTabs: { ...s.channelTabs, enabled, explicit: true } })); persist(snapshot(get())); },
   readReceipts: load().readReceipts ?? true,
   setReadReceipts: (readReceipts) => { set({ readReceipts }); persist(snapshot(get())); },
   openTab: (channelId) => {
@@ -213,7 +236,7 @@ export const useUi = create<UiState>((set, get) => ({
     });
     persist(snapshot(get()));
   },
-  closeTab: (channelId) => { set((s) => ({ channelTabs: { ...s.channelTabs, open: s.channelTabs.open.filter((id) => id !== channelId) } })); persist(snapshot(get())); },
+  closeTab: (channelId) => { set((s) => ({ closedTabs: [...s.closedTabs.filter((id) => id !== channelId), channelId].slice(-30), channelTabs: { ...s.channelTabs, open: s.channelTabs.open.filter((id) => id !== channelId) } })); persist(snapshot(get())); },
   setTabOrder: (ids) => { set((s) => ({ channelTabs: { ...s.channelTabs, open: ids } })); persist(snapshot(get())); },
   setGroupColor: (id, color) => { set((s) => ({ sidebar: { ...s.sidebar, groups: s.sidebar.groups.map((g) => (g.id === id ? { ...g, color } : g)) } })); persist(snapshot(get())); },
   fileKinds: load().fileKinds ?? FILE_KINDS,
@@ -226,7 +249,11 @@ export const useUi = create<UiState>((set, get) => ({
     set((s) => { const o = { ...s.sectionsCollapsed }; if (o[key]) delete o[key]; else o[key] = true; return { sectionsCollapsed: o }; });
     persist(snapshot(get()));
   },
-  toggleSidebar: () => { set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })); persist(snapshot(get())); },
+  toggleSidebar: () => {
+    // With auto-hide the shortcut / button opens or closes the sidebar for now instead of changing the saved state.
+    if (get().sidebarAutoHide) { set((s) => ({ sidebarPeek: !s.sidebarPeek })); return; }
+    set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })); persist(snapshot(get()));
+  },
   setRightPanel: (rightPanel) => { set({ rightPanel }); persist(snapshot(get())); },
   openInfo: (tab) => { set((s) => ({ rightPanel: "info", infoTab: tab ?? s.infoTab })); persist(snapshot(get())); },
   toggleInfo: (tab) => { set((s) => (s.rightPanel === "info" && s.infoTab === tab ? { rightPanel: "none" } : { rightPanel: "info", infoTab: tab })); persist(snapshot(get())); },

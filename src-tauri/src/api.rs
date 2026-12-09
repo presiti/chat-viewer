@@ -15,6 +15,19 @@ pub fn build_http_client() -> reqwest::Client {
         .expect("http client")
 }
 
+/// Client for file uploads and downloads. The 60 s total limit of `build_http_client` would cut any transfer that takes
+/// longer than a minute (a multi-GB file), so only connecting and a stalled connection (no data for 2 minutes) time out.
+pub fn build_transfer_client() -> reqwest::Client {
+    let insecure = std::env::var("CHAT_VIEWER_INSECURE").map(|v| v == "1").unwrap_or(false);
+    reqwest::Client::builder()
+        .danger_accept_invalid_certs(insecure)
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(120))
+        .user_agent("chat-viewer/0.1")
+        .build()
+        .expect("transfer client")
+}
+
 /// Convert a JSON value to the string form DSM expects in form bodies.
 /// Objects/arrays are JSON-encoded, strings are passed as-is, null becomes "null".
 pub fn form_value(v: &Value) -> String {

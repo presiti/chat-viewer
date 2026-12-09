@@ -27,6 +27,8 @@ import { usePopouts } from "../store/popout";
 import { buildSections, isLocalHidden, isServerHidden, sectionDefs, unreadAlertEntries, type ChannelGroup, type Entry, type SectionKey, type SectionSort } from "../lib/sidebarOrder";
 import { Archive, BellRing, CircleHelp, ExternalLink, EyeOff as EyeOffIcon, Folder, FolderOpen, FolderPlus, Folders, Globe, Inbox, Info, MessageCircle, Moon, Pencil, Plus, Puzzle, Settings, Trash2, UserRound, X } from "lucide-react";
 import { confirmAsk } from "../lib/confirm";
+import { TransferIndicator } from "./TransferPanel";
+import { TabBarMenu, type TabBarMenuState } from "./TabBarMenu";
 
 const SORT_LABELS: Record<SectionSort, string> = { recent: "최근 활동순", name: "이름순", manual: "직접 정렬" };
 
@@ -342,7 +344,8 @@ export function Sidebar() {
   const setLoggedOut = useSession((s) => s.setLoggedOut);
   const compact = useCompact();
   // The icon rail makes no sense in the single-column layout: the list is the whole screen there.
-  const collapsed = useUi((s) => s.sidebarCollapsed) && !compact;
+  const storedCollapsed = useUi((s) => s.sidebarCollapsed);
+  const autoHide = useUi((s) => s.sidebarAutoHide) && !compact && !isMobileOS;
   const toggleSidebar = useUi((s) => s.toggleSidebar);
   const view = useUi((s) => s.view);
   const setView = useUi((s) => s.setView);
@@ -374,6 +377,38 @@ export function Sidebar() {
   const [showProfile, setShowProfile] = useState(false);
   const newVersion = useUpdate((s) => (s.phase === "available" || s.phase === "downloading" ? s.version : null));
   const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const [barMenu, setBarMenu] = useState<TabBarMenuState | null>(null);
+  // Auto-hide: the icon rail by default. The full sidebar (laid over the chat) opens when the pointer rests on it for
+  // 0.6 s, when the rail's empty space is clicked or scrolled, by the shortcut, or when another page (inbox, 채널 찾기,
+  // 관리 …) is opened. It closes again once the chat is used (click, scroll, typing), a room is picked, or Esc is pressed.
+  const peek = useUi((s) => s.sidebarPeek);
+  const setPeek = useUi((s) => s.setSidebarPeek);
+  const [hover, setHover] = useState(false);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const ignoreHover = useRef(false); // after picking a room the pointer is still on the sidebar: do not reopen it until it leaves
+  const pointer = (on: boolean) => {
+    window.clearTimeout(hoverTimer.current);
+    if (!on) { ignoreHover.current = false; hoverTimer.current = window.setTimeout(() => setHover(false), 300); return; }
+    if (ignoreHover.current) return;
+    hoverTimer.current = window.setTimeout(() => setHover(true), 600);
+  };
+  const closeNow = () => { window.clearTimeout(hoverTimer.current); ignoreHover.current = true; setHover(false); setPeek(false); };
+  useEffect(() => {
+    if (!autoHide) return;
+    const used = (e: Event) => { if ((e.target as HTMLElement | null)?.closest?.("[data-content-area]")) closeNow(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") closeNow(); };
+    document.addEventListener("pointerdown", used, true);
+    document.addEventListener("wheel", used, { capture: true, passive: true });
+    document.addEventListener("focusin", used, true);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", used, true); document.removeEventListener("wheel", used, true); document.removeEventListener("focusin", used, true); document.removeEventListener("keydown", esc); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoHide]);
+  useEffect(() => { if (autoHide) closeNow(); /* a room was picked */ // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+  useEffect(() => { if (autoHide) setPeek(view !== "channel"); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, autoHide]);
+  const collapsed = autoHide ? !(peek || hover || !!menu || !!barMenu || userMenu || snoozeOpen) : storedCollapsed && !compact;
   const userMenuAnchor = useRef<HTMLButtonElement>(null);
   const prefs0 = useSession((s) => s.prefs);
   const serverNow = useSession((s) => s.serverNow);
@@ -499,7 +534,13 @@ export function Sidebar() {
   );
 
   return (
-    <aside className={clsx("shrink-0 h-full flex flex-col bg-[var(--bg-sidebar)] shadow-[inset_-1px_0_0_var(--border-strong)] relative select-none transition-[width] duration-200 ease-out", collapsed ? "w-[84px]" : "w-[264px] max-[720px]:w-full")}>
+    <div className={autoHide ? "relative z-30 h-full w-[84px] shrink-0" : "contents"} onMouseEnter={autoHide ? () => pointer(true) : undefined} onMouseLeave={autoHide ? () => pointer(false) : undefined}
+      // In the rail, empty space or scrolling means "I want the list": open it. Tiles and buttons act on their own.
+      onClick={autoHide && collapsed ? (e) => { if (!(e.target as HTMLElement).closest("button, a, [role=button]")) setPeek(true); } : undefined}
+      onWheel={autoHide && collapsed ? () => setPeek(true) : undefined}
+      // Empty space (rooms and section headers handle their own right-click): the same menu as the tab bar.
+      onContextMenu={(e) => { if (e.defaultPrevented) return; e.preventDefault(); setBarMenu({ x: e.clientX, y: e.clientY, tab: null }); }}>
+    <aside className={clsx(autoHide && "absolute left-0 top-0", autoHide && !collapsed && "shadow-[4px_0_24px_rgba(0,0,0,.18)]", "shrink-0 h-full flex flex-col bg-[var(--bg-sidebar)] shadow-[inset_-1px_0_0_var(--border-strong)] relative select-none transition-[width] duration-200 ease-out", collapsed ? "w-[84px]" : "w-[264px] max-[720px]:w-full")}>
       {/* traffic-light zone stays empty; the profile row sits below it with its own padding */}
       <div className={clsx("titlebar-drag shrink-0", isMobileOS ? "h-[env(safe-area-inset-top)]" : "h-[38px]")} />
       <div className={clsx("titlebar-drag shrink-0 flex items-center pt-1 pb-2", collapsed ? "justify-center px-2" : "justify-between px-4")}>
@@ -643,6 +684,7 @@ export function Sidebar() {
           </>
         )}
       </nav>
+      <TransferIndicator collapsed={collapsed} />
 
       {/* Bottom utilities: channel discovery stay one click away. */}
       <div className={clsx("shrink-0 border-t border-[color-mix(in_srgb,var(--ink-sidebar)_12%,transparent)]", collapsed ? "px-2 pt-1.5 pb-2" : "px-4 pt-2 pb-4")}>
@@ -706,5 +748,7 @@ export function Sidebar() {
         </div>, document.body)
       )}
     </aside>
+    {barMenu && <TabBarMenu menu={barMenu} onClose={() => setBarMenu(null)} />}
+    </div>
   );
 }

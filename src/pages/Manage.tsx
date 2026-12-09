@@ -218,6 +218,8 @@ export function Manage() {
   const setAppearance = useUi((s) => s.setAppearance);
   const channelTabs = useUi((s) => s.channelTabs);
   const setChannelTabsEnabled = useUi((s) => s.setChannelTabsEnabled);
+  const sidebarAutoHide = useUi((s) => s.sidebarAutoHide);
+  const setSidebarAutoHide = useUi((s) => s.setSidebarAutoHide);
   const channels = useChat((s) => s.channels);
   const users = useChat((s) => s.users);
   const me = useSession((s) => s.info?.user_id);
@@ -604,12 +606,19 @@ export function Manage() {
           <p className="mt-1.5 text-[11px] text-[var(--fg-muted)]">화면 전체가 같은 비율로 커집니다. 메시지·사이드바·메뉴 모두 적용.</p>
         </section>
         <section>
-          <h3 className="text-[13px] font-semibold mb-2">실험 기능</h3>
+          <h3 className="text-[13px] font-semibold mb-2">채널 탭</h3>
           <label className="flex items-start gap-2 text-[13px] cursor-pointer">
             <input type="checkbox" className="mt-1" checked={channelTabs.enabled} onChange={(e) => setChannelTabsEnabled(e.target.checked)} />
             <span>
-              채널 탭 바 (브라우저 탭처럼 위에 표시)
-              <span className="block text-[11.5px] text-[var(--fg-muted)]">연 채널이 채팅 위에 탭으로 쌓입니다. 드래그로 순서 변경, 닫기 버튼 또는 가운데 클릭으로 닫기, 최대 14개. 사이드바는 그대로 두고 접어서 쓰면 공간이 넓어집니다.</span>
+              채널 탭 바 (브라우저 탭처럼 위에 표시, 기본으로 켜짐)
+              <span className="block text-[11.5px] text-[var(--fg-muted)]">연 채널이 채팅 위에 탭으로 쌓입니다. 드래그로 순서 변경, 닫기 버튼 또는 가운데 클릭으로 닫기, 최대 14개. 탭의 채널을 "새 창에서 열기"하면 그 탭은 닫히고 새 창으로 옮겨 갑니다. 사이드바는 그대로 두고 접어서 쓰면 공간이 넓어집니다.</span>
+            </span>
+          </label>
+          <label className="mt-3 flex items-start gap-2 text-[13px] cursor-pointer">
+            <input type="checkbox" className="mt-1" checked={sidebarAutoHide} onChange={(e) => setSidebarAutoHide(e.target.checked)} />
+            <span>
+              사이드바 자동 숨김
+              <span className="block text-[11.5px] text-[var(--fg-muted)]">평소에는 아이콘 줄로 줄어 있고, 마우스를 잠시 올리거나 줄의 빈 곳을 누르면 채팅 위로 펼쳐집니다. 채팅 화면을 쓰면 다시 줄어듭니다. 탭 바 위에서 우클릭해도 켜고 끌 수 있습니다.</span>
             </span>
           </label>
         </section>
