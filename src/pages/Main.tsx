@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { AppWindow, Bell, BellOff, ChevronLeft, Info, Search, Star, Users } from "lucide-react";
+import { AppWindow, Bell, BellOff, ChevronLeft, Info, Pin, PinOff, Search, Star, Users } from "lucide-react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { chat } from "../api/client";
 import { channelLabel, useChat, userLabel } from "../store/chat";
@@ -39,7 +39,7 @@ import { WhatsNew } from "../components/WhatsNew";
 import { About } from "./About";
 import { listen, emit } from "@tauri-apps/api/event";
 import { usePopouts } from "../store/popout";
-import { isCompactNow, isMacDesktop, isMobileOS, isPopout, openChatWindow, popoutChannelId, POPOUT_CHANGED, POPOUT_LABEL, POPOUT_OPEN, useCompact, usePanelOverlay } from "../lib/platform";
+import { isCompactNow, isFloating, isMacDesktop, isMobileOS, isPopout, openChatWindow, popoutChannelId, POPOUT_CHANGED, POPOUT_LABEL, POPOUT_OPEN, useCompact, usePanelOverlay } from "../lib/platform";
 
 const LAST_CHANNEL_KEY = "chat-viewer:last-channel";
 
@@ -73,7 +73,14 @@ export function Main() {
   const setRightPanel = useUi((s) => s.setRightPanel);
   const panelOverlay = usePanelOverlay();
   const view = useUi((s) => s.view);
-  const compact = useCompact();
+  // A floating window always uses the single-chat layout, however wide it is dragged.
+  const compact = useCompact() || isFloating;
+  const [onTop, setOnTop] = useState(() => useUi.getState().floatingOnTop);
+  const toggleOnTop = async () => {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    const next = !onTop;
+    await getCurrentWindow().setAlwaysOnTop(next).then(() => setOnTop(next)).catch(() => undefined);
+  };
   const mobileScreen = useUi((s) => s.mobileScreen);
   const setMobileScreen = useUi((s) => s.setMobileScreen);
   const setView = useUi((s) => s.setView);
@@ -130,7 +137,7 @@ export function Main() {
   }, [loadInitial, selectChannel]);
 
   // The popout tells the main window which chat it is showing (for the icon in the list).
-  useEffect(() => { if (isPopout) void emit(POPOUT_CHANGED, { channelId: activeId }); }, [activeId]);
+  useEffect(() => { if (isPopout && !isFloating) void emit(POPOUT_CHANGED, { channelId: activeId }); }, [activeId]);
 
   useEffect(() => {
     if (activeId && !isPopout) try { localStorage.setItem(LAST_CHANNEL_KEY, String(activeId)); } catch { /* ignore */ }
@@ -219,7 +226,7 @@ export function Main() {
       {compact && isMacDesktop && <div className="titlebar-drag h-7 shrink-0" />}
       {!compact && <ChannelTabs />}
       <header onContextMenu={compact || isPopout ? undefined : (e) => { if (e.defaultPrevented) return; e.preventDefault(); setHeaderMenu({ x: e.clientX, y: e.clientY, tab: null }); }} className="titlebar-drag h-[52px] shrink-0 flex items-center gap-3 px-5 max-[720px]:gap-1 max-[720px]:pl-1.5 max-[720px]:pr-2 border-b border-[var(--border)]">
-        {compact && <button type="button" aria-label="채팅 목록" onClick={() => setMobileScreen("list")} className="titlebar-nodrag flex h-8 w-6 shrink-0 items-center justify-center rounded-md hover:bg-[var(--hover)]"><ChevronLeft className="h-5 w-5" /></button>}
+        {compact && !isFloating && <button type="button" aria-label="채팅 목록" onClick={() => setMobileScreen("list")} className="titlebar-nodrag flex h-8 w-6 shrink-0 items-center justify-center rounded-md hover:bg-[var(--hover)]"><ChevronLeft className="h-5 w-5" /></button>}
         {channel ? (
           <>
             {/* Left: name + purpose. Clicking them opens the info panel (as the docs promise); the header's free space still drags the window. */}
@@ -247,6 +254,7 @@ export function Main() {
                 <Info className="w-4 h-4" /><span className="max-[720px]:hidden">정보</span>
               </button>
               {!isPopout && !isMobileOS && <IconButton label="새 창에서 열기" onClick={() => { void openChatWindow(channel.channel_id, channelLabel(channel, users, me)); setRightPanel("none"); if (compact) setMobileScreen("list"); useChat.setState({ activeChannelId: null }); /* the chat lives in the other window now */ moveTabToWindow(channel.channel_id, compact); }}><AppWindow /></IconButton>}
+              {isFloating && <IconButton label={onTop ? "항상 위에 표시 끄기" : "항상 위에 표시"} onClick={() => void toggleOnTop()}>{onTop ? <Pin /> : <PinOff />}</IconButton>}
               <IconButton label={muted ? "알림 켜기" : "알림 끄기"} onClick={() => void toggleMute()}>{muted ? <BellOff /> : <Bell />}</IconButton>
             </div>
           </>

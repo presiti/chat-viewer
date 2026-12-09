@@ -6,6 +6,7 @@ import { useSession, type SocketStatus } from "../store/session";
 import { localIndex } from "../store/index";
 import { notifyForPost } from "../store/notify";
 import { bumpReadStatus } from "../store/readStatus";
+import { LOCAL_POST, windowLabel, type LocalPostEvent } from "./crossWindow";
 
 interface SocketEvent { event: string; data: unknown }
 interface SocketStatusEvent { status: SocketStatus; attempt: number }
@@ -110,6 +111,21 @@ export async function startRealtime(passive = false): Promise<() => void> {
         }
         default:
           break;
+      }
+    }),
+  );
+
+  // Posts this app made in another window (the server does not echo them to our shared connection).
+  const self = windowLabel();
+  unlisteners.push(
+    await listen<LocalPostEvent>(LOCAL_POST, (e) => {
+      const m = e.payload;
+      if (m.from === self) return;
+      if (m.kind === "create") useChat.getState().onPostCreate(m.channelId, { ...m.post, channel_id: m.post.channel_id || m.channelId });
+      else if (m.kind === "update") applyPostUpdate(m.post);
+      else {
+        const channelId = useChat.getState().channelOfPost(m.postId);
+        if (channelId) applyPostDelete({ channel_id: channelId, post_id: m.postId, thread_id: loadedPost(channelId, m.postId)?.thread_id ?? null });
       }
     }),
   );

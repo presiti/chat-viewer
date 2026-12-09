@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { AppWindow, BellOff, Bookmark, Bot, Check, ChevronDown, ChevronRight, EyeOff, Hash, Lock, LogOut, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pin, PinOff, SlidersHorizontal, Star, StarOff } from "lucide-react";
+import { AppWindow, BellOff, PictureInPicture2, Bookmark, Bot, Check, ChevronDown, ChevronRight, EyeOff, Hash, Lock, LogOut, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pin, PinOff, SlidersHorizontal, Star, StarOff } from "lucide-react";
 import type { Channel } from "../api/types";
 import { auth, chat } from "../api/client";
 import { channelLabel, useChat, userBadge, userLabel } from "../store/chat";
@@ -22,7 +22,8 @@ import { useAway } from "../lib/away";
 import { useUpdate } from "../store/update";
 import { SnoozeMenu } from "./SnoozeMenu";
 import { HELP_URL, officialWebUrl, openExternal } from "../lib/external";
-import { isMobileOS, openChatWindow, useCompact } from "../lib/platform";
+import { isMobileOS, MAX_FLOATING, openChatWindow, openFloatingWindow, useCompact } from "../lib/platform";
+import { useToast } from "../store/toast";
 import { usePopouts } from "../store/popout";
 import { buildSections, isLocalHidden, isServerHidden, sectionDefs, unreadAlertEntries, type ChannelGroup, type Entry, type SectionKey, type SectionSort } from "../lib/sidebarOrder";
 import { Archive, BellRing, CircleHelp, ExternalLink, EyeOff as EyeOffIcon, Folder, FolderOpen, FolderPlus, Folders, Globe, Inbox, Info, MessageCircle, Moon, Pencil, Plus, Puzzle, Settings, Trash2, UserRound, X } from "lucide-react";
@@ -710,6 +711,18 @@ export function Sidebar() {
 
       {menu && menuChannel && (
         createPortal(<div ref={fitMenu} className="popover fixed z-50 py-1 w-[220px] text-[13px] max-h-[calc(100vh-16px)] overflow-y-auto" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+          {!isMobileOS && (
+            <>
+              <button className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--hover)]" onClick={() => {
+                setMenu(null);
+                const title = channelLabel(menuChannel, useChat.getState().users, me);
+                void openFloatingWindow(menuChannel.channel_id, title, useUi.getState().floatingOnTop).then((ok) => { if (!ok) useToast.getState().push("info", `플로팅 창은 최대 ${MAX_FLOATING}개까지 열 수 있습니다. 하나를 닫고 다시 시도하세요.`); });
+              }}>
+                <PictureInPicture2 className="w-4 h-4" /> 플로팅 창으로 열기
+              </button>
+              <div className="my-1 h-px bg-[var(--border)]" />
+            </>
+          )}
           <button className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--hover)]" onClick={() => { setMenu(null); void toggleStar(menuChannel.channel_id); }}>
             {menuChannel.is_star ? <StarOff className="w-4 h-4" /> : <Star className="w-4 h-4" />}
             {menuChannel.is_star ? "즐겨찾기 해제" : "즐겨찾기 추가"}

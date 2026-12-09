@@ -35,13 +35,20 @@ export const isTouchNow = () => window.matchMedia(TOUCH_QUERY).matches;
 /** macOS desktop: the Overlay title bar puts the traffic lights over the top-left of the web content. */
 export const isMacDesktop = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform) && !isMobileOS;
 
-/** True in the secondary window that shows one chat at a time (opened by the main window's 새 창 button). */
-export const isPopout: boolean = (() => {
-  try { return new URLSearchParams(window.location.search).has("popout"); } catch { return false; }
+/** True in a floating window: one chat only, no list or tabs (opened from the sidebar's context menu). */
+export const isFloating: boolean = (() => {
+  try { return new URLSearchParams(window.location.search).has("float"); } catch { return false; }
 })();
-/** The channel the popout was opened with. */
+/**
+ * True in a secondary window: the one 새 창 window that shows one chat at a time, or a floating window.
+ * Secondary windows listen passively and leave notifications to the main window.
+ */
+export const isPopout: boolean = (() => {
+  try { const q = new URLSearchParams(window.location.search); return q.has("popout") || q.has("float"); } catch { return false; }
+})();
+/** The channel the popout or floating window was opened with. */
 export const popoutChannelId: number | null = (() => {
-  try { return Number(new URLSearchParams(window.location.search).get("popout")) || null; } catch { return null; }
+  try { const q = new URLSearchParams(window.location.search); return Number(q.get("popout") ?? q.get("float")) || null; } catch { return null; }
 })();
 
 export const POPOUT_LABEL = "chat-popout";
@@ -74,6 +81,32 @@ export async function openChatWindow(channelId: number, title: string): Promise<
   usePopouts.getState().set(channelId);
   void win.once("tauri://destroyed", () => usePopouts.getState().set(null));
   void win.once("tauri://error", () => usePopouts.getState().set(null));
+}
+
+/** Floating windows are labelled `chat-float-<channel>` ("chat-*" is the pattern the capability grants API access to). */
+export const FLOAT_PREFIX = "chat-float-";
+export const MAX_FLOATING = 6;
+
+/**
+ * Opens one chat in a small window (always on top unless `onTop` is false) with nothing but that chat. One window per chat (asking again brings
+ * it forward), at most MAX_FLOATING at once. Returns false when the limit is reached.
+ */
+export async function openFloatingWindow(channelId: number, title: string, onTop = true): Promise<boolean> {
+  const { WebviewWindow, getAllWebviewWindows } = await import("@tauri-apps/api/webviewWindow");
+  const label = `${FLOAT_PREFIX}${channelId}`;
+  const existing = await WebviewWindow.getByLabel(label);
+  if (existing) { await existing.unminimize().catch(() => undefined); await existing.setFocus().catch(() => undefined); return true; }
+  const open = (await getAllWebviewWindows()).filter((w) => w.label.startsWith(FLOAT_PREFIX)).length;
+  if (open >= MAX_FLOATING) return false;
+  // Cascade from the top-right corner of the screen so new windows do not land exactly on top of each other.
+  const width = 380, height = 560, step = 28;
+  const x = Math.max(0, window.screen.availWidth - width - 24 - open * step);
+  const y = 48 + open * step;
+  new WebviewWindow(label, {
+    url: `index.html?float=${channelId}`, title, width, height, x, y, minWidth: 300, minHeight: 320,
+    alwaysOnTop: onTop, titleBarStyle: "overlay", hiddenTitle: true,
+  });
+  return true;
 }
 
 /** The image this window was opened for (`index.html?image=<post>&channel=<channel>`), or null in the main window. */

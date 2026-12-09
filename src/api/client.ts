@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { shareLocalPost } from "../realtime/crossWindow";
 import type { AppErrorPayload, Channel, ChannelPreference, LoginInfo, Post, Reminder, ScheduledPost, SearchParams, SearchResult, User, VoteChoice, VoteOptions } from "./types";
 
 export function isAppError(e: unknown): e is AppErrorPayload {
@@ -180,7 +181,8 @@ export const profile = {
 };
 
 export const files = {
-  upload: (req: UploadRequest) => invoke<Post>("upload_post", { req }),
+  upload: (req: UploadRequest) => invoke<Post>("upload_post", { req })
+    .then((post) => { if (post?.post_id) shareLocalPost({ kind: "create", channelId: req.channelId, post }); return post; }),
   /** Downloads a post's file to `savePath`; returns the final path. */
   download: (postId: number, savePath: string) => invoke<string>("download_file", { postId, savePath }),
   /** A posted file as text (≤5MB), for the Markdown viewer. */
@@ -263,7 +265,7 @@ export const chat = {
       // plus a "게시물 생성" system line in the channel, so the field is not sent (the official client omits it too).
       thread_id: threadId ?? null,
       conn_id: null,
-    }),
+    }).then((post) => { if (post?.post_id) shareLocalPost({ kind: "create", channelId: channel_id, post }); return post; }),
 
   // --- reactions / stars ---
   setReaction: (post_id: number, sticker_name: string) =>
@@ -333,8 +335,10 @@ export const chat = {
   // --- per-post actions ---
   pinPost: (post_id: number, pin: boolean) => apiCall("SYNO.Chat.Post", pin ? "pin" : "unpin", 5, { post_id }),
   starPost: (post_id: number, star: boolean) => apiCall("SYNO.Chat.Post", star ? "star" : "unstar", 5, { post_id }),
-  editPost: (post_id: number, message: string) => apiCall<Post>("SYNO.Chat.Post", "set", 8, { post_id, message, conn_id: null }),
-  deletePost: (post_id: number) => apiCall("SYNO.Chat.Post", "delete", 8, { post_id, conn_id: null }),
+  editPost: (post_id: number, message: string) => apiCall<Post>("SYNO.Chat.Post", "set", 8, { post_id, message, conn_id: null })
+    .then((post) => { if (post?.post_id) shareLocalPost({ kind: "update", post }); return post; }),
+  deletePost: (post_id: number) => apiCall("SYNO.Chat.Post", "delete", 8, { post_id, conn_id: null })
+    .then((r) => { shareLocalPost({ kind: "delete", postId: post_id }); return r; }),
 
   // --- my collection ---
   /** Threads are listed per channel; aggregate over the given channels with compound requests. */
