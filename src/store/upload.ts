@@ -26,7 +26,7 @@ export interface UploadItem {
   lastSent?: number;
 }
 
-/** A finished (or failed) transfer, kept for the transfer list until it is cleared or ten minutes pass. */
+/** A finished (or failed) transfer, kept in the transfer history until it is cleared or 30 days pass. */
 export interface TransferRecord {
   id: string;
   download: boolean;
@@ -53,7 +53,16 @@ interface UploadState {
   download: (post: Post, path: string) => Promise<void>;
 }
 
-const HISTORY_KEEP_MS = 10 * 60 * 1000;
+const HISTORY_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const HISTORY_MAX = 300;
+const HISTORY_KEY = "chatviewer.transfers";
+/** The transfer history survives restarts; the Post kept for "다시 받기" is memory-only. */
+function loadHistory(): TransferRecord[] {
+  try {
+    const now = Date.now();
+    return (JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]") as TransferRecord[]).filter((h) => now - h.at < HISTORY_KEEP_MS).slice(0, HISTORY_MAX);
+  } catch { return []; }
+}
 const MAX_PARALLEL_DOWNLOADS = 3;
 
 /** Applies a progress event and updates the smoothed speed. */
@@ -73,7 +82,7 @@ function progress(id: string, sent: number, total: number) {
 
 function record(r: Omit<TransferRecord, "at">) {
   const now = Date.now();
-  useUploads.setState((s) => ({ history: [{ ...r, at: now }, ...s.history.filter((h) => h.id !== r.id && now - h.at < HISTORY_KEEP_MS)].slice(0, 30) }));
+  useUploads.setState((s) => ({ history: [{ ...r, at: now }, ...s.history.filter((h) => h.id !== r.id && now - h.at < HISTORY_KEEP_MS)].slice(0, HISTORY_MAX) }));
 }
 
 let listening = false;
@@ -132,7 +141,9 @@ async function uploadResilient(id: string, channelId: number, src: UploadSource)
 function restoreFailed(channelId: number, src: UploadSource, e: unknown) {
   const isImage = /\.(png|jpe?g|gif|webp|bmp)$/i.test(src.fileName);
   const previewUrl = src.bytes && isImage ? URL.createObjectURL(new Blob([src.bytes as BlobPart])) : undefined;
-  usePendingFiles.getState().add(channelId, { threadId: src.threadId ?? undefined, fileName: src.fileName, path: src.path, bytes: src.bytes, size: src.bytes?.length ?? 0, previewUrl });
+  // A file that no longer exists would only fail again, so it is not put back in the input (the text still is).
+  const missing = /os error 2\)/.test(String((e as { message?: string })?.message ?? e));
+  if (!missing) usePendingFiles.getState().add(channelId, { threadId: src.threadId ?? undefined, fileName: src.fileName, path: src.path, bytes: src.bytes, size: src.bytes?.length ?? 0, previewUrl });
   window.dispatchEvent(new CustomEvent("chat:upload-failed", { detail: { channelId, threadId: src.threadId ?? undefined, message: src.message } }));
   useToast.getState().push("error", `전송하지 못했어요: ${describeSendError(e)}`);
 }
@@ -157,7 +168,7 @@ async function run(id: string, channelId: number, src: UploadSource, set: (fn: (
 
 export const useUploads = create<UploadState>((set) => ({
   items: {},
-  history: [],
+  history: loadHistory(),
   clearHistory: (id) => set((s) => ({ history: id ? s.history.filter((h) => h.id !== id) : [] })),
   start: async (channelId, src) => {
     await ensureListener();
@@ -192,3 +203,10 @@ export const useUploads = create<UploadState>((set) => ({
   },
   dismiss: (id) => set((s) => { const items = { ...s.items }; delete items[id]; return { items }; }),
 }));
+
+let savedHistory = useUploads.getState().history;
+useUploads.subscribe((s) => {
+  if (s.history === savedHistory) return;
+  savedHistory = s.history;
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(s.history.map(({ post: _post, ...r }) => r))); } catch { /* ignore */ }
+});

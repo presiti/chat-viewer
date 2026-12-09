@@ -119,25 +119,26 @@ function Section({ title, sectionKey, collapsed, items, row, onManage, accent, g
     const glyph = accent ? <BellRing className="w-5 h-5" /> : group ? <Folder className="w-5 h-5" /> : sectionKey === "starred" ? <Star className="w-5 h-5" /> : sectionKey === "dms" ? <MessageCircle className="w-5 h-5" /> : sectionKey === "bots" ? <Bot className="w-5 h-5" /> : <Hash className="w-5 h-5" />;
     // Same 44px column as every other rail tile, so folded folders, rooms and the bottom buttons line up.
     return (
-      <div className={clsx("mt-3 first:mt-1 mx-auto rounded-xl transition-[background-color] duration-200", "w-[60px] p-2")} style={{ background: `color-mix(in srgb, ${tint} ${railFolded ? "26%" : "22%"}, transparent)` }}>
+      <div className="relative mt-3 first:mt-1 mx-auto w-11">
+        <span aria-hidden className="pointer-events-none absolute -inset-y-1 -inset-x-1 rounded-xl transition-[background-color] duration-200" style={{ background: `color-mix(in srgb, ${tint} ${railFolded ? "26%" : "22%"}, transparent)` }} />
         <button
           type="button"
           onClick={() => toggleRailFold(sectionKey)}
           title={`${title} · ${items.length}개 (${railFolded ? "펼치기" : "접기"})`}
-          className="relative mx-auto flex h-11 w-11 items-center justify-center rounded-xl hover:bg-[var(--side-hover)]"
+          className="relative mx-auto flex h-9 w-11 items-center justify-center rounded-lg hover:bg-[var(--side-hover)]"
           style={{ color: tint }}
         >
           <span key={String(railFolded)} className="anim-fade flex items-center justify-center">
             {railFolded && items.length === 1 ? (
-              <RoomGlyph ch={items[0].ch} label={items[0].label} me={me} size={34} />
+              <RoomGlyph ch={items[0].ch} label={items[0].label} me={me} size={28} />
             ) : railFolded && items.length > 1 ? (
-              <span className="grid grid-cols-2 gap-[5px]">
-                {items.slice(0, 4).map((x) => <RoomGlyph key={x.ch.channel_id} ch={x.ch} label={x.label} me={me} size={14} />)}
+              <span className="grid grid-cols-2 gap-[2px]">
+                {items.slice(0, 4).map((x) => <RoomGlyph key={x.ch.channel_id} ch={x.ch} label={x.label} me={me} size={13} />)}
               </span>
             ) : glyph}
           </span>
-          {railFolded && mentions > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] rounded-full bg-red-500 px-1 text-[10px] font-bold text-white text-center">{mentions}</span>}
-          {railFolded && mentions === 0 && unread && <span className="absolute -top-[2px] -right-[2px] h-2.5 w-2.5 rounded-full bg-[var(--ink-sidebar)] ring-2 ring-[var(--bg-sidebar)]" />}
+          {railFolded && mentions > 0 && <span className="absolute top-0 right-0 min-w-[16px] rounded-full bg-red-500 px-1 text-[10px] font-bold text-white text-center">{mentions}</span>}
+          {railFolded && mentions === 0 && unread && <span className="absolute top-[3px] right-[5px] h-2.5 w-2.5 rounded-full bg-[var(--ink-sidebar)] ring-2 ring-[var(--bg-sidebar)]" />}
         </button>
         {items.map((x) => <Collapsible key={x.ch.channel_id} open={!railFolded}>{row(x)}</Collapsible>)}
       </div>
@@ -149,7 +150,7 @@ function Section({ title, sectionKey, collapsed, items, row, onManage, accent, g
       {collapsed ? (
         <div className="mx-auto my-1.5 h-px w-8 bg-[color-mix(in_srgb,var(--ink-sidebar)_15%,transparent)]" />
       ) : (
-        <div className="group/sec relative flex items-center" onContextMenu={(e) => { if (group) { e.preventDefault(); setMenu(true); } }}>
+        <div className="group/sec relative flex h-9 items-center" onContextMenu={(e) => { if (group) { e.preventDefault(); setMenu(true); } }}>
           {renaming && group ? (
             <input
               autoFocus
@@ -165,7 +166,7 @@ function Section({ title, sectionKey, collapsed, items, row, onManage, accent, g
               type="button"
               onClick={() => toggleSection(sectionKey)}
               title={group ? "내가 만든 그룹 · 우클릭으로 편집" : undefined}
-              className={clsx("flex-1 flex items-center gap-1.5 px-3 py-[6px] rounded-md text-[13.5px] font-semibold hover:bg-[var(--side-hover)]", accent ? "text-[color-mix(in_srgb,var(--accent)_65%,var(--ink-sidebar))]" : group ? "opacity-90 hover:opacity-100" : "text-[var(--fg-sidebar)]/70 hover:text-[var(--fg-sidebar)]")}
+              className={clsx("flex-1 h-9 flex items-center gap-1.5 px-3 rounded-md text-[13.5px] font-semibold hover:bg-[var(--side-hover)]", accent ? "text-[color-mix(in_srgb,var(--accent)_65%,var(--ink-sidebar))]" : group ? "opacity-90 hover:opacity-100" : "text-[var(--fg-sidebar)]/70 hover:text-[var(--fg-sidebar)]")}
               style={group ? { color: group.color ?? DEFAULT_GROUP_COLOR } : undefined}
             >
               {group
@@ -284,14 +285,14 @@ function RailTile({ ch, label, active, me, onClick, onContext }: { ch: Channel; 
       onClick={onClick}
       onContextMenu={onContext}
       title={label}
-      className={clsx("relative mx-auto my-[3px] flex h-11 w-11 items-center justify-center rounded-lg transition-colors", active ? "ring-2 ring-[var(--accent)]" : "hover:bg-[var(--side-hover)]")}
+      className={clsx("relative mx-auto flex h-9 w-11 items-center justify-center rounded-lg transition-colors", active ? "ring-2 ring-inset ring-[var(--accent)]" : "hover:bg-[var(--side-hover)]")}
     >
-      <RoomGlyph ch={ch} label={label} me={me} size={34} />
+      <RoomGlyph ch={ch} label={label} me={me} size={28} />
       {popped && <span title="새 창에서 열려 있음" className="absolute -bottom-[2px] -right-[2px] flex h-4 w-4 items-center justify-center rounded bg-[var(--bg-sidebar)] ring-1 ring-[color-mix(in_srgb,var(--ink-sidebar)_30%,transparent)]"><AppWindow className="h-3 w-3 text-[var(--ink-sidebar)]" /></span>}
       {mentions > 0 ? (
-        <span className="absolute -top-1 -right-1 min-w-[16px] rounded-full bg-red-500 px-1 text-[10px] font-bold text-white text-center">{mentions}</span>
+        <span className="absolute top-0 right-0 min-w-[16px] rounded-full bg-red-500 px-1 text-[10px] font-bold text-white text-center">{mentions}</span>
       ) : ch.unread > 0 && !active ? (
-        <span className="absolute -top-[2px] -right-[2px] h-2.5 w-2.5 rounded-full bg-[var(--ink-sidebar)] ring-2 ring-[var(--bg-sidebar)]" />
+        <span className="absolute top-[3px] right-[5px] h-2.5 w-2.5 rounded-full bg-[var(--ink-sidebar)] ring-2 ring-[var(--bg-sidebar)]" />
       ) : null}
     </button>
   );
@@ -307,7 +308,7 @@ function ChannelRow({ ch, label, active, online, badge, me, onClick, onContext }
       onClick={onClick}
       onContextMenu={onContext}
       className={clsx(
-        "w-full flex items-center gap-2.5 px-3 py-[6px] rounded-md text-left text-[13.5px] transition-colors",
+        "w-full h-9 flex items-center gap-2.5 px-3 rounded-md text-left text-[13.5px] transition-colors",
         active ? SEL_ROW : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]",
         unread && !active && "text-[var(--ink-sidebar)] font-semibold",
         muted && !active && "opacity-60",
@@ -534,16 +535,16 @@ export function Sidebar() {
   );
 
   return (
-    <div className={autoHide ? "relative z-30 h-full w-[84px] shrink-0" : "contents"} onMouseEnter={autoHide ? () => pointer(true) : undefined} onMouseLeave={autoHide ? () => pointer(false) : undefined}
+    <div className={autoHide ? "relative z-30 h-full w-[76px] shrink-0" : "contents"} onMouseEnter={autoHide ? () => pointer(true) : undefined} onMouseLeave={autoHide ? () => pointer(false) : undefined}
       // In the rail, empty space or scrolling means "I want the list": open it. Tiles and buttons act on their own.
       onClick={autoHide && collapsed ? (e) => { if (!(e.target as HTMLElement).closest("button, a, [role=button]")) setPeek(true); } : undefined}
       onWheel={autoHide && collapsed ? () => setPeek(true) : undefined}
       // Empty space (rooms and section headers handle their own right-click): the same menu as the tab bar.
       onContextMenu={(e) => { if (e.defaultPrevented) return; e.preventDefault(); setBarMenu({ x: e.clientX, y: e.clientY, tab: null }); }}>
-    <aside className={clsx(autoHide && "absolute left-0 top-0", autoHide && !collapsed && "shadow-[4px_0_24px_rgba(0,0,0,.18)]", "shrink-0 h-full flex flex-col bg-[var(--bg-sidebar)] shadow-[inset_-1px_0_0_var(--border-strong)] relative select-none transition-[width] duration-200 ease-out", collapsed ? "w-[84px]" : "w-[264px] max-[720px]:w-full")}>
+    <aside className={clsx(autoHide && "absolute left-0 top-0", autoHide && !collapsed && "shadow-[4px_0_24px_rgba(0,0,0,.18)]", "shrink-0 h-full flex flex-col bg-[var(--bg-sidebar)] shadow-[inset_-1px_0_0_var(--border-strong)] relative select-none transition-[width] duration-200 ease-out", collapsed ? "w-[76px]" : "w-[264px] max-[720px]:w-full")}>
       {/* traffic-light zone stays empty; the profile row sits below it with its own padding */}
       <div className={clsx("titlebar-drag shrink-0", isMobileOS ? "h-[env(safe-area-inset-top)]" : "h-[38px]")} />
-      <div className={clsx("titlebar-drag shrink-0 flex items-center pt-1 pb-2", collapsed ? "justify-center px-2" : "justify-between px-4")}>
+      <div className={clsx("titlebar-drag shrink-0 flex h-12 items-center", collapsed ? "justify-center px-2" : "justify-between px-4")}>
         {!collapsed && (
           <div className="titlebar-nodrag relative">
             <button ref={userMenuAnchor} onClick={() => { setUserMenu((v) => !v); setSnoozeOpen(false); void loadPrefs(); }} className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-[var(--side-hover)]" title="내 계정">
@@ -597,7 +598,7 @@ export function Sidebar() {
       </div>
 
       {!collapsed && (
-        <div className="px-4 pt-0.5 pb-2 titlebar-nodrag flex items-center gap-1">
+        <div className="px-4 h-11 titlebar-nodrag flex items-center gap-1">
           <div className="relative flex-1 min-w-0">
           <input
             value={filter}
@@ -611,26 +612,28 @@ export function Sidebar() {
           <IconButton label="사이드바 관리 (정렬·숨기기)" size="sm" className="!text-[color-mix(in_srgb,var(--ink-sidebar)_85%,transparent)] hover:!text-[var(--ink-sidebar)] hover:bg-[var(--side-hover)]" onClick={() => openManage("sections", { section: "channels" })}><SlidersHorizontal /></IconButton>
         </div>
       )}
+      {/* The rail has no search box; keep its height so the list starts at the same y in both layouts. */}
+      {collapsed && <div className="h-11 shrink-0" />}
 
-      <nav key={collapsed ? "rail" : "wide"} className={clsx("anim-fade flex-1 overflow-y-auto pb-4 titlebar-nodrag", collapsed ? "px-3 no-scrollbar" : "px-4")}>
+      <nav key={collapsed ? "rail" : "wide"} className={clsx("anim-fade flex-1 overflow-y-auto pb-4 titlebar-nodrag", collapsed ? "px-2 no-scrollbar" : "px-4")}>
         {/* My collection: user-level items (bookmarks, threads, reminders, scheduled) */}
         {collapsed ? (
-          <button onClick={() => setView("collection")} title="내 컬렉션" className={clsx("mx-auto my-[3px] flex h-11 w-11 items-center justify-center rounded-lg", view === "collection" ? SEL_TILE : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
+          <button onClick={() => setView("collection")} title="내 컬렉션" className={clsx("mx-auto flex h-9 w-11 items-center justify-center rounded-lg", view === "collection" ? SEL_TILE : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
             <Bookmark className="w-5 h-5" />
           </button>
         ) : (
-          <button onClick={() => setView("collection")} className={clsx("w-full flex items-center gap-2.5 px-3 py-[6px] rounded-md text-left text-[13.5px]", view === "collection" ? SEL_ROW : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
-            <Bookmark className="w-4 h-4" /> 내 컬렉션
+          <button onClick={() => setView("collection")} className={clsx("w-full h-9 flex items-center gap-2.5 px-3 rounded-md text-left text-[13.5px]", view === "collection" ? SEL_ROW : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
+            <span className="w-5 flex items-center justify-center"><Bookmark className="w-4 h-4" /></span> 내 컬렉션
           </button>
         )}
         {collapsed ? (
-          <button onClick={() => setView("inbox")} title="새 메시지" className={clsx("relative mx-auto my-[3px] flex h-11 w-11 items-center justify-center rounded-lg", view === "inbox" ? SEL_TILE : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
+          <button onClick={() => setView("inbox")} title="새 메시지" className={clsx("relative mx-auto flex h-9 w-11 items-center justify-center rounded-lg", view === "inbox" ? SEL_TILE : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
             <Inbox className="w-5 h-5" />
-            {unreadEntries.length > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] rounded-full bg-red-500 px-1 text-[10px] font-bold text-white text-center">{unreadEntries.length}</span>}
+            {unreadEntries.length > 0 && <span className="absolute top-0 right-0 min-w-[16px] rounded-full bg-red-500 px-1 text-[10px] font-bold text-white text-center">{unreadEntries.length}</span>}
           </button>
         ) : (
-          <button onClick={() => setView("inbox")} className={clsx("w-full flex items-center gap-2.5 px-3 py-[6px] rounded-md text-left text-[13.5px]", view === "inbox" ? SEL_ROW : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
-            <Inbox className="w-4 h-4" /> 새 메시지
+          <button onClick={() => setView("inbox")} className={clsx("w-full h-9 flex items-center gap-2.5 px-3 rounded-md text-left text-[13.5px]", view === "inbox" ? SEL_ROW : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
+            <span className="w-5 flex items-center justify-center"><Inbox className="w-4 h-4" /></span> 새 메시지
             {unreadEntries.length > 0 && <span className={clsx("ml-auto min-w-[18px] px-1 rounded-full text-[11px] font-bold text-center", view === "inbox" ? "bg-[var(--accent-fg)] text-[var(--accent)]" : "bg-red-500 text-white")}>{unreadEntries.length}</span>}
           </button>
         )}
@@ -690,14 +693,14 @@ export function Sidebar() {
       <div className={clsx("shrink-0 border-t border-[color-mix(in_srgb,var(--ink-sidebar)_12%,transparent)]", collapsed ? "px-2 pt-1.5 pb-2" : "px-4 pt-2 pb-4")}>
         {collapsed ? (
           <>
-            <button onClick={() => setView("browse")} title="채널 찾기 · 만들기" className={clsx("mx-auto my-[2px] flex h-11 w-11 items-center justify-center rounded-lg", view === "browse" ? SEL_TILE : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
+            <button onClick={() => setView("browse")} title="채널 찾기 · 만들기" className={clsx("mx-auto flex h-9 w-11 items-center justify-center rounded-lg", view === "browse" ? SEL_TILE : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
               <Plus className="w-5 h-5" />
             </button>
           </>
         ) : (
           <>
             <button onClick={() => setView("browse")} className={clsx("w-full flex items-center gap-2.5 px-3 py-[5px] rounded-md text-left text-[13px]", view === "browse" ? SEL_ROW : "text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]")}>
-              <Plus className="w-4 h-4" /> 채널 찾기 · 만들기
+              <span className="w-5 flex items-center justify-center"><Plus className="w-4 h-4" /></span> 채널 찾기 · 만들기
             </button>
           </>
         )}

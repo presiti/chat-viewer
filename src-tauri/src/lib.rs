@@ -20,6 +20,8 @@ pub struct AppState {
     http: reqwest::Client,
     /// Same server, no total time limit: for uploads and downloads of any size.
     transfer: reqwest::Client,
+    /// Uploads: no read timeout (see `api::build_upload_client`).
+    upload: reqwest::Client,
     session: Mutex<Option<Session>>,
     socket: Mutex<Option<socket::SocketHandle>>,
     conn_id: socket::SharedConnId,
@@ -152,7 +154,7 @@ async fn media_url(
 #[tauri::command]
 async fn upload_post(app: AppHandle, state: State<'_, AppState>, req: upload::UploadRequest) -> Result<Value> {
     let sess = state.session().await?;
-    upload::upload(&app, &state.transfer, &sess, req).await
+    upload::upload(&app, &state.upload, &sess, req).await
 }
 
 #[tauri::command]
@@ -289,6 +291,7 @@ pub fn run() {
                 index: index::Index::new(data_dir),
                 http: api::build_http_client(),
                 transfer: api::build_transfer_client(),
+                upload: api::build_upload_client(),
                 session: Mutex::new(None),
                 socket: Mutex::new(None),
                 conn_id: Arc::new(Mutex::new(None)),

@@ -22,12 +22,31 @@ const POST_ERRORS: Record<number, string> = {
 const TRANSIENT_CODES = new Set([109, 110, 111, 117, 118]);
 export const isTransientApiError = (e: unknown) => isAppError(e) && e.kind === "api" && e.code != null && TRANSIENT_CODES.has(e.code);
 
+/** Plain-Korean text for local file errors such as "read /path/file.zip: No such file or directory (os error 2)". */
+function describeFileError(msg: string): string | null {
+  const code = /\(os error (\d+)\)/.exec(msg)?.[1];
+  if (!code) return null;
+  const path = /^(?:read|open|stat) (.+?): /.exec(msg)?.[1];
+  const name = path?.split("/").pop();
+  const file = name ? `「${name}」` : "선택한 파일";
+  switch (code) {
+    case "2": return `${file}을(를) 찾을 수 없어요. 보내기 전에 파일을 다른 곳으로 옮기거나 지우지 않았는지 확인한 뒤, 파일을 다시 선택해 주세요${path ? ` (찾은 위치: ${path})` : ""}`;
+    case "13": case "1": return `${file}을(를) 읽을 권한이 없어요. macOS 설정 → 개인정보 보호 및 보안 → 파일 및 폴더(또는 전체 디스크 접근)에서 Chat Viewer를 허용해 주세요`;
+    case "28": return "저장 공간이 부족해요. 디스크 공간을 확보한 뒤 다시 시도해 주세요";
+    case "24": return "한꺼번에 열려 있는 파일이 너무 많아요. 잠시 후 다시 시도해 주세요";
+    default: return null;
+  }
+}
+
 /** Short Korean description of a send failure for the UI. */
 export function describeSendError(e: unknown): string {
+  const raw = isAppError(e) ? e.message : (e as { message?: string })?.message ?? String(e);
+  const file = typeof raw === "string" ? describeFileError(raw) : null;
+  if (file && !(isAppError(e) && (e.kind === "api" || e.kind === "http"))) return file;
   if (isAppError(e)) {
     if (e.kind === "api" && e.code != null && POST_ERRORS[e.code]) return POST_ERRORS[e.code];
     if (isTransientApiError(e)) return `서버가 잠시 응답하지 않습니다 (코드 ${e.code}). 재전송해 주세요`;
-    if (e.kind === "http") return "서버에 연결할 수 없습니다";
+    if (e.kind === "http") return `서버에 연결할 수 없습니다 (${e.message})`;
     if (e.kind === "not_logged_in") return "로그인이 필요합니다";
     if (e.kind === "api") return `서버 오류 (코드 ${e.code})`;
     return e.message;

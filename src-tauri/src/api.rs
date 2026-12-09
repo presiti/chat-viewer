@@ -28,6 +28,21 @@ pub fn build_transfer_client() -> reqwest::Client {
         .expect("transfer client")
 }
 
+/// Client for file uploads. Unlike `build_transfer_client` it has no read timeout: reqwest starts that clock when the
+/// request starts and only a response header stops it, so any upload longer than the limit (a multi-GB file takes
+/// minutes) would die while still sending. The official web client allows 24 h. `upload::upload` watches for a stalled
+/// connection itself (no bytes accepted for a while) instead.
+pub fn build_upload_client() -> reqwest::Client {
+    let insecure = std::env::var("CHAT_VIEWER_INSECURE").map(|v| v == "1").unwrap_or(false);
+    reqwest::Client::builder()
+        .danger_accept_invalid_certs(insecure)
+        .connect_timeout(Duration::from_secs(20))
+        .tcp_keepalive(Duration::from_secs(30))
+        .user_agent("chat-viewer/0.1")
+        .build()
+        .expect("upload client")
+}
+
 /// Convert a JSON value to the string form DSM expects in form bodies.
 /// Objects/arrays are JSON-encoded, strings are passed as-is, null becomes "null".
 pub fn form_value(v: &Value) -> String {

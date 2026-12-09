@@ -29,7 +29,9 @@ import { Browse } from "./Browse";
 import { Manage } from "./Manage";
 import { Integrations } from "./Integrations";
 import { ArchiveViewer } from "./ArchiveViewer";
+import { Transfers } from "./Transfers";
 import { ChannelTabs } from "../components/ChannelTabs";
+import { TabBarMenu, type TabBarMenuState } from "../components/TabBarMenu";
 import { UserCardHost } from "../components/UserCard";
 import { ImageViewerHost } from "../components/ImageViewer";
 import { TextViewerHost } from "../components/TextViewer";
@@ -79,6 +81,7 @@ export function Main() {
   const openSearch = useSearch((s) => s.openWith);
   const searchOpen = useSearch((s) => s.open);
   const [dragging, setDragging] = useState(false);
+  const [headerMenu, setHeaderMenu] = useState<TabBarMenuState | null>(null); // right-click on the channel header (tab bar may be off)
   const [overReply, setOverReply] = useState(false); // dragging over a reply box: it gets the files, not the channel
 
   useEffect(() => {
@@ -215,12 +218,12 @@ export function Main() {
       {/* Single-column layout has no sidebar above the traffic lights, so leave a strip for them. */}
       {compact && isMacDesktop && <div className="titlebar-drag h-7 shrink-0" />}
       {!compact && <ChannelTabs />}
-      <header className="titlebar-drag h-[52px] shrink-0 flex items-center gap-3 px-5 max-[720px]:gap-1 max-[720px]:pl-1.5 max-[720px]:pr-2 border-b border-[var(--border)]">
+      <header onContextMenu={compact || isPopout ? undefined : (e) => { if (e.defaultPrevented) return; e.preventDefault(); setHeaderMenu({ x: e.clientX, y: e.clientY, tab: null }); }} className="titlebar-drag h-[52px] shrink-0 flex items-center gap-3 px-5 max-[720px]:gap-1 max-[720px]:pl-1.5 max-[720px]:pr-2 border-b border-[var(--border)]">
         {compact && <button type="button" aria-label="채팅 목록" onClick={() => setMobileScreen("list")} className="titlebar-nodrag flex h-8 w-6 shrink-0 items-center justify-center rounded-md hover:bg-[var(--hover)]"><ChevronLeft className="h-5 w-5" /></button>}
         {channel ? (
           <>
             {/* Left: name + purpose. Clicking them opens the info panel (as the docs promise); the header's free space still drags the window. */}
-            <div role="button" tabIndex={0} title="채널 정보 (⌘I)" onClick={() => openInfo("about")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInfo("about"); } }} className="titlebar-nodrag min-w-0 flex-1 text-left py-1 cursor-pointer rounded-md -mx-1.5 px-1.5 hover:bg-[var(--hover)]">
+            <div role="button" tabIndex={0} title="채널 정보 (⌘I)" onClick={() => openInfo("about")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInfo("about"); } }} className="titlebar-nodrag min-w-0 text-left py-1 cursor-pointer rounded-md -mx-1.5 px-1.5 hover:bg-[var(--hover)]">
               <div className="font-semibold text-[15px] max-[720px]:text-[13.5px] truncate flex items-center gap-1.5">
                 {channelLabel(channel, users, me)}
                 <span role="button" tabIndex={0} className="titlebar-nodrag cursor-pointer text-[var(--fg-muted)] hover:text-yellow-500" title={channel.is_star ? "즐겨찾기 해제" : "즐겨찾기"} onClick={(e) => { e.stopPropagation(); void toggleStar(channel.channel_id); }}>
@@ -231,6 +234,7 @@ export function Main() {
               </div>
               {channel.purpose && <div className="text-[12px] text-[var(--fg-muted)] truncate">{channel.purpose}</div>}
             </div>
+            <div className="flex-1" />{/* free space: drags the window */}
             {/* Right: four labelled tools, nothing else. */}
             <div className="titlebar-nodrag flex items-center gap-1">
               <button type="button" onClick={() => openSearch()} title="메시지 검색 (⌘K)" className={clsx("inline-flex items-center gap-1.5 h-8 rounded-md px-2.5 text-[12.5px] border transition-colors", searchOpen ? "bg-[var(--accent)]/12 text-[var(--accent)] border-transparent" : "text-[var(--fg-muted)] border-[var(--border)] hover:bg-[var(--hover)] hover:text-[var(--fg)]")}>
@@ -269,10 +273,11 @@ export function Main() {
         </div>
       )}
 
+      {headerMenu && <TabBarMenu menu={headerMenu} onClose={() => setHeaderMenu(null)} />}
     </main>
   );
 
-  const pages = view === "collection" ? <Collection /> : view === "inbox" ? <Inbox /> : view === "browse" ? <Browse /> : view === "manage" ? <Manage /> : view === "integrations" ? <Integrations /> : view === "archive" ? <ArchiveViewer /> : view === "about" ? <About /> : channelView;
+  const pages = view === "collection" ? <Collection /> : view === "inbox" ? <Inbox /> : view === "browse" ? <Browse /> : view === "manage" ? <Manage /> : view === "integrations" ? <Integrations /> : view === "archive" ? <ArchiveViewer /> : view === "about" ? <About /> : view === "transfers" ? <Transfers /> : channelView;
 
   // Single-column layout (narrow window or phone): the chat list or one chat/page at a time, each with a way back.
   if (compact) {
@@ -315,7 +320,7 @@ export function Main() {
       <UpdateBanner />
       <div className="flex-1 min-h-0 flex relative">
       <Sidebar />
-      <div key={view === "channel" ? `channel:${activeId}` : view} data-content-area className="anim-view flex-1 min-w-0 min-h-0 flex">{view === "collection" ? <Collection /> : view === "inbox" ? <Inbox /> : view === "browse" ? <Browse /> : view === "manage" ? <Manage /> : view === "integrations" ? <Integrations /> : view === "archive" ? <ArchiveViewer /> : view === "about" ? <About /> : channelView}</div>
+      <div key={view === "channel" ? `channel:${activeId}` : view} data-content-area className="anim-view flex-1 min-w-0 min-h-0 flex">{view === "collection" ? <Collection /> : view === "inbox" ? <Inbox /> : view === "browse" ? <Browse /> : view === "manage" ? <Manage /> : view === "integrations" ? <Integrations /> : view === "archive" ? <ArchiveViewer /> : view === "about" ? <About /> : view === "transfers" ? <Transfers /> : channelView}</div>
       {/* Narrow window: the panel floats over the conversation instead of squeezing it to a sliver. */}
       {view === "channel" && panel === "info" && activeId && (
         <div className={clsx("anim-slide-r shrink-0 h-full flex", panelOverlay && "absolute right-0 inset-y-0 z-30 shadow-[-8px_0_24px_rgba(0,0,0,.14)]")}><ChannelInfoPanel channelId={activeId} /></div>

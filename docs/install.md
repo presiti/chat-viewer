@@ -34,7 +34,9 @@
 
 ### 설치
 1. `Chat Viewer_x.y.z_x64-setup.exe`를 실행한다.
-2. SmartScreen이 "Windows의 PC 보호" 창을 띄우면 **추가 정보 → 실행**. (서명 인증서가 없는 설치 파일은 항상 이렇게 나온다.)
+2. SmartScreen이 "Windows의 PC 보호" 창을 띄우면 **추가 정보 → 실행**. (서명 인증서가 없는 설치 파일은 항상 이렇게 나온다.) 창이 안 뜨고 파일이 막혀 있다면 파일을 우클릭 → 속성 → **차단 해제**를 체크한 뒤 다시 실행한다.
+   - **Windows 11 스마트 앱 컨트롤**이 켜져 있으면 서명 없는 앱은 "실행" 버튼 없이 막힌다(SmartScreen 경고와 다르다). 설정 → 개인 정보 및 보안 → Windows 보안 → 앱 및 브라우저 컨트롤 → 스마트 앱 컨트롤 설정에서 끄거나 평가 모드로 둔다. 버전에 따라 한 번 끄면 다시 켤 수 없다.
+   - 이 앱에 이미 있는 서명(자동 업데이트용 minisign)은 윈도우가 보는 코드 서명(Authenticode)과 다르다. 윈도우 경고를 없애려면 Authenticode 서명(Azure Trusted Signing 또는 코드 서명 인증서)이 필요하다.
 3. 설치 창에서 **설치**. 현재 사용자 전용으로 `%LOCALAPPDATA%\Programs\Chat Viewer`에 설치되며 관리자 권한이 필요 없다.
 4. WebView2 런타임이 없는 PC(드문 경우)에서는 설치 중에 자동으로 받아 설치한다.
 
@@ -50,7 +52,7 @@
 앱은 실행 8초 뒤와 6시간마다 `tauri.conf.json`의 `plugins.updater.endpoints`(현재 GitHub Releases의 `latest.json`)를 확인한다. 새 버전이 있으면 창 위에 "새 버전 x.y.z이 있습니다 → 업데이트 후 다시 시작" 띠가 뜨고, 프로필 메뉴 → 정보 · 업데이트에서 수동 확인도 된다.
 
 1. 버전 올리기: `src-tauri/tauri.conf.json`과 `package.json`의 `version`. (0.2.0이 한 번 잘못 배포됐으므로 다음 버전은 0.2.1 이상이어야 그 PC들도 업데이트를 받는다.)
-   변경 내역: `CHANGELOG.md`(전체)와 `src/lib/changelog.ts`(최근 3개 버전, 업데이트 팝업·정보 페이지용)에 같은 항목을 적는다. 배포 후 `CHANGELOG.md`를 `presiti/chat-viewer-releases` 저장소 루트에 그대로 올리고(`gh api -X PUT repos/presiti/chat-viewer-releases/contents/CHANGELOG.md`), 그 버전 항목을 GitHub 릴리스 노트에도 넣는다.
+   변경 내역: `CHANGELOG.md`(전체)와 `src/lib/changelog.ts`(최근 3개 버전, 업데이트 팝업·정보 페이지용)에 같은 항목을 적는다. 배포 후 `CHANGELOG.md`를 `presiti/chat-viewer-releases` 저장소 루트에 그대로 올리고(`gh api -X PUT repos/presiti/chat-viewer-releases/contents/CHANGELOG.md`), 그 버전 항목을 GitHub 릴리스 노트에도 넣는다. 릴리스 노트 끝에는 서명 없는 앱 경고 안내(README의 "설치할 때 '서명 없는 앱' 경고가 뜨면" 절)를 짧게 붙인다.
 2. 서명 키로 빌드: 키는 `~/.tauri/chat-viewer.key`(비밀, 백업 필수; 잃으면 기존 설치본이 새 버전을 받지 못한다), 공개키는 `tauri.conf.json`의 `plugins.updater.pubkey`.
    ```sh
    export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/chat-viewer.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""

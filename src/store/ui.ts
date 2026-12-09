@@ -9,7 +9,7 @@ export type InfoTab = "about" | "members" | "pinned" | "files" | "links" | "vote
 /** Second-level groups of the channel info panel. */
 export const BOARD_TABS: InfoTab[] = ["pinned", "files", "links", "votes"];
 export const MINE_TABS: InfoTab[] = ["bookmarks", "threads", "reminders", "scheduled"];
-export type MainView = "channel" | "collection" | "inbox" | "browse" | "manage" | "integrations" | "archive" | "about";
+export type MainView = "channel" | "collection" | "inbox" | "browse" | "manage" | "integrations" | "archive" | "about" | "transfers";
 /** System notifications: off, silent (banner only), or with sound. */
 /** Client-only extension of the server's per-channel levels: also notify for every thread reply, even in threads I am not part of. */
 export interface ReplyNotify {

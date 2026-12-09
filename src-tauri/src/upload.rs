@@ -32,7 +32,12 @@ pub struct Progress<'a> {
     pub total: u64,
 }
 
+const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
 const CHUNK: usize = 256 * 1024;
+/// An upload is aborted when the server accepts no data at all for this long (a dead connection).
+const STALL_AFTER: std::time::Duration = std::time::Duration::from_secs(120);
+/// After the last byte is sent the server still has to store the file; allow it this long to answer.
+const SERVER_BUSY_AFTER_SEND: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 pub async fn upload(app: &AppHandle, http: &reqwest::Client, session: &Session, req: UploadRequest) -> Result<Value> {
     // Read the file piece by piece while sending: a multi-GB file must not be loaded into memory (twice) first.
@@ -51,20 +56,40 @@ pub async fn upload(app: &AppHandle, http: &reqwest::Client, session: &Session, 
     let mime = mime_guess::from_path(&req.file_name).first_or_octet_stream().to_string();
 
     let app2 = app.clone();
+    // Bytes already handed to the HTTP client and the start time: they go into the failure message, because a
+    // multi-GB upload that dies needs "after how long / how much" to tell a timeout from a dropped connection.
+    let sent_total = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let sent_ref = sent_total.clone();
+    let started = std::time::Instant::now();
+    // Milliseconds since `started` of the last chunk the HTTP client pulled (it stops pulling when the connection
+    // stalls), and of the end of the file (0 = still sending).
+    let activity_ms = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let finished_ms = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let (activity_ref, finished_ref) = (activity_ms.clone(), finished_ms.clone());
     let id = req.upload_id.clone();
-    let stream = futures_util::stream::unfold((reader, 0u64), move |(mut r, sent)| {
-        let (app, id) = (app2.clone(), id.clone());
+    let stream = futures_util::stream::unfold((reader, 0u64, std::time::Instant::now()), move |(mut r, sent, last)| {
+        let (app, id, sent_ref) = (app2.clone(), id.clone(), sent_ref.clone());
+        let (activity_ref, finished_ref) = (activity_ref.clone(), finished_ref.clone());
         async move {
             let mut buf = vec![0u8; CHUNK];
             match r.read(&mut buf).await {
-                Ok(0) => None,
+                Ok(0) => {
+                    finished_ref.store((started.elapsed().as_millis() as u64).max(1), std::sync::atomic::Ordering::Relaxed);
+                    None
+                }
                 Ok(n) => {
                     buf.truncate(n);
                     let sent = sent + n as u64;
-                    let _ = app.emit("chat://upload-progress", Progress { id: &id, sent, total });
-                    Some((Ok::<_, std::io::Error>(buf), (r, sent)))
+                    sent_ref.store(sent, std::sync::atomic::Ordering::Relaxed);
+                    activity_ref.store(started.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+                    // At most ~4 progress events a second: on a fast LAN every 256KB chunk would flood the webview.
+                    let last = if last.elapsed() >= PROGRESS_EVERY || sent == total {
+                        let _ = app.emit("chat://upload-progress", Progress { id: &id, sent, total });
+                        std::time::Instant::now()
+                    } else { last };
+                    Some((Ok::<_, std::io::Error>(buf), (r, sent, last)))
                 }
-                Err(e) => Some((Err(e), (r, sent))),
+                Err(e) => Some((Err(e), (r, sent, last))),
             }
         }
     });
@@ -90,14 +115,46 @@ pub async fn upload(app: &AppHandle, http: &reqwest::Client, session: &Session, 
     }
     form = form.part("file", part);
 
-    let resp = http
+    let describe = |what: String| {
+        let sent = sent_total.load(std::sync::atomic::Ordering::Relaxed);
+        let msg = format!("{what} · 보낸 양 {:.2}/{:.2} GB · {}초 경과", sent as f64 / 1e9, total as f64 / 1e9, started.elapsed().as_secs());
+        log::warn!("upload failed: {msg}");
+        AppError::Http(msg)
+    };
+    let send = http
         .post(session.entry_url())
         .query(&[("_sid", &session.sid), ("SynoToken", &session.synotoken)])
         .multipart(form)
-        .send()
-        .await?;
+        .send();
+    tokio::pin!(send);
+    // No overall limit (the official client allows 24 h). Two things are watched instead: no byte accepted for
+    // STALL_AFTER while sending, or no answer within SERVER_BUSY_AFTER_SEND after the last byte went out.
+    let resp = loop {
+        tokio::select! {
+            r = &mut send => break r,
+            _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {
+                let now = started.elapsed().as_millis() as u64;
+                let done_at = finished_ms.load(std::sync::atomic::Ordering::Relaxed);
+                if done_at == 0 {
+                    let idle = now.saturating_sub(activity_ms.load(std::sync::atomic::Ordering::Relaxed));
+                    if idle > STALL_AFTER.as_millis() as u64 {
+                        return Err(describe(format!("timed out: {}초 동안 서버가 데이터를 받지 않았어요", idle / 1000)));
+                    }
+                } else if now.saturating_sub(done_at) > SERVER_BUSY_AFTER_SEND.as_millis() as u64 {
+                    return Err(describe("timed out: 파일은 다 보냈지만 서버가 30분 동안 응답하지 않았어요".to_string()));
+                }
+            }
+        }
+    };
+    let resp = match resp {
+        Ok(r) => r,
+        Err(e) => {
+            let AppError::Http(m) = AppError::from(e) else { unreachable!() };
+            return Err(describe(m));
+        }
+    };
     let status = resp.status();
-    let body: Value = resp.json().await.map_err(|e| AppError::Http(format!("{status}: {e}")))?;
+    let body: Value = resp.json().await.map_err(|e| describe(format!("응답 읽기 실패 {status}: {e}")))?;
     if body.get("success").and_then(Value::as_bool).unwrap_or(false) {
         Ok(body.get("data").cloned().unwrap_or(Value::Null))
     } else {
@@ -150,12 +207,16 @@ pub async fn download(app: &AppHandle, http: &reqwest::Client, session: &Session
     let mut stream = resp.bytes_stream();
     let mut done: u64 = 0;
     let id = format!("dl:{post_id}");
+    let mut last_emit = std::time::Instant::now();
     use tokio::io::AsyncWriteExt;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk?;
         file.write_all(&chunk).await.map_err(|e| AppError::Other(e.to_string()))?;
         done += chunk.len() as u64;
-        let _ = app.emit("chat://download-progress", Progress { id: &id, sent: done, total });
+        if last_emit.elapsed() >= PROGRESS_EVERY || done == total {
+            let _ = app.emit("chat://download-progress", Progress { id: &id, sent: done, total });
+            last_emit = std::time::Instant::now();
+        }
     }
     file.flush().await.map_err(|e| AppError::Other(e.to_string()))?;
     Ok(save_path.to_string())
