@@ -220,6 +220,8 @@ export function Manage() {
   const setChannelTabsEnabled = useUi((s) => s.setChannelTabsEnabled);
   const sidebarAutoHide = useUi((s) => s.sidebarAutoHide);
   const setSidebarAutoHide = useUi((s) => s.setSidebarAutoHide);
+  const floatingOnTop = useUi((s) => s.floatingOnTop);
+  const setFloatingOnTop = useUi((s) => s.setFloatingOnTop);
   const channels = useChat((s) => s.channels);
   const users = useChat((s) => s.users);
   const me = useSession((s) => s.info?.user_id);
@@ -619,6 +621,16 @@ export function Manage() {
             <span>
               사이드바 자동 숨김
               <span className="block text-[11.5px] text-[var(--fg-muted)]">평소에는 아이콘 줄로 줄어 있고, 마우스를 잠시 올리거나 줄의 빈 곳을 누르면 채팅 위로 펼쳐집니다. 채팅 화면을 쓰면 다시 줄어듭니다. 탭 바 위에서 우클릭해도 켜고 끌 수 있습니다.</span>
+            </span>
+          </label>
+        </section>
+        <section>
+          <h3 className="text-[13px] font-semibold mb-2">새 창</h3>
+          <label className="flex items-start gap-2 text-[13px] cursor-pointer">
+            <input type="checkbox" className="mt-1" checked={floatingOnTop} onChange={(e) => setFloatingOnTop(e.target.checked)} />
+            <span>
+              새 창을 다른 창 위에 계속 띄워 두기
+              <span className="block text-[11.5px] text-[var(--fg-muted)]">채팅방을 "새 창에서 열기"로 열면, 다른 프로그램을 쓰고 있어도 그 창이 가려지지 않고 맨 앞에 보입니다. 끄면 보통 창처럼 다른 창 뒤로 갈 수 있습니다. 이미 열린 창은 그대로이고, 창 위쪽의 핀 버튼으로 창마다 따로 바꿀 수 있습니다.</span>
             </span>
           </label>
         </section>

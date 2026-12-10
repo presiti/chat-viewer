@@ -4,11 +4,16 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import { installTooltips } from "./lib/tooltip";
+import { isMobileOS } from "./lib/platform";
 
 // Benign browser notice raised when layout settles across a frame (virtual list + popovers); not an app error.
 window.addEventListener("error", (e) => {
   if (typeof e.message === "string" && e.message.includes("ResizeObserver loop")) { e.stopImmediatePropagation(); e.preventDefault(); }
 });
+
+// Instant tooltips in place of the slow native `title` ones (no hover on phones).
+if (!isMobileOS) installTooltips();
 
 // Release builds: no native right-click menu (Reload / Inspect Element …). Text fields keep it for cut/copy/paste/spelling;
 // the app's own context menus (channel rows etc.) still open because they handle the event themselves.

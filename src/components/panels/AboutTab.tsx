@@ -78,9 +78,9 @@ export function AboutTab({ ch }: { ch: Channel }) {
         <div className="flex items-center gap-1">
           {editing === "name" ? <div className="flex-1">{editor("name")}</div> : (
             <>
+              <IconButton size="sm" label={ch.is_star ? "즐겨찾기 해제" : "즐겨찾기"} onClick={() => void toggleStar(ch.channel_id)}><Star className={clsx(ch.is_star && "fill-yellow-400 text-yellow-400")} /></IconButton>
               <h3 className="font-semibold text-[15px] truncate">{ch.type === "synobot" ? "내 공간" : ch.name || "이름 없음"}</h3>
               {canEdit && <IconButton size="sm" label="이름 변경" onClick={() => startEdit("name")}><Pencil /></IconButton>}
-              <IconButton size="sm" label={ch.is_star ? "즐겨찾기 해제" : "즐겨찾기"} onClick={() => void toggleStar(ch.channel_id)}><Star className={clsx(ch.is_star && "fill-yellow-400 text-yellow-400")} /></IconButton>
             </>
           )}
         </div>

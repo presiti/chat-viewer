@@ -39,7 +39,7 @@ import { WhatsNew } from "../components/WhatsNew";
 import { About } from "./About";
 import { usePopouts } from "../store/popout";
 import { openChannelFloating } from "../lib/moveToWindow";
-import { isCompactNow, isFloating, isMacDesktop, isMobileOS, isPopout, closeFloatingWindow, openFloatingWindow, popoutChannelId, useCompact, usePanelOverlay } from "../lib/platform";
+import { isCompactNow, isFloating, isMacDesktop, floatStartsOnTop, isMobileOS, isPopout, closeFloatingWindow, openFloatingWindow, popoutChannelId, useCompact, usePanelOverlay } from "../lib/platform";
 
 const LAST_CHANNEL_KEY = "chat-viewer:last-channel";
 
@@ -64,7 +64,7 @@ export function Main() {
   const view = useUi((s) => s.view);
   // A floating window always uses the single-chat layout, however wide it is dragged.
   const compact = useCompact() || isFloating;
-  const [onTop, setOnTop] = useState(true);
+  const [onTop, setOnTop] = useState(floatStartsOnTop);
   const toggleOnTop = async () => {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     const next = !onTop;
@@ -212,10 +212,10 @@ export function Main() {
             {/* Left: name + purpose. Clicking them opens the info panel (as the docs promise); the header's free space still drags the window. */}
             <div role="button" tabIndex={0} title="채널 정보 (⌘I)" onClick={() => openInfo("about")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInfo("about"); } }} className="titlebar-nodrag min-w-0 text-left py-1 cursor-pointer rounded-md -mx-1.5 px-1.5 hover:bg-[var(--hover)]">
               <div className="font-semibold text-[15px] max-[720px]:text-[13.5px] truncate flex items-center gap-1.5">
-                {channelLabel(channel, users, me)}
-                <span role="button" tabIndex={0} className="titlebar-nodrag cursor-pointer text-[var(--fg-muted)] hover:text-yellow-500" title={channel.is_star ? "즐겨찾기 해제" : "즐겨찾기"} onClick={(e) => { e.stopPropagation(); void toggleStar(channel.channel_id); }}>
+                <span role="button" tabIndex={0} className="titlebar-nodrag shrink-0 cursor-pointer text-[var(--fg-muted)] hover:text-yellow-500" title={channel.is_star ? "즐겨찾기 해제" : "즐겨찾기"} onClick={(e) => { e.stopPropagation(); void toggleStar(channel.channel_id); }}>
                   <Star className={clsx("w-4 h-4", channel.is_star && "fill-yellow-400 text-yellow-400")} />
                 </span>
+                <span className="truncate">{channelLabel(channel, users, me)}</span>
                 {muted && <BellOff className="w-3.5 h-3.5 text-[var(--fg-muted)]" />}
                 {channel.encrypted && <span className="text-[11px] font-normal text-[var(--fg-muted)]">암호화 채널 · 미지원</span>}
               </div>
@@ -233,8 +233,8 @@ export function Main() {
               <button type="button" onClick={() => toggleInfo(panel === "info" && infoTab !== "members" ? infoTab : "about")} title="채널 정보: 정보·고정·파일·링크·투표 (⌘I)" className={clsx("inline-flex items-center gap-1.5 h-8 rounded-md px-2.5 text-[12.5px] border transition-colors", panel === "info" && infoTab !== "members" ? "bg-[var(--accent)]/12 text-[var(--accent)] border-transparent" : "text-[var(--fg-muted)] border-[var(--border)] hover:bg-[var(--hover)] hover:text-[var(--fg)]")}>
                 <Info className="w-4 h-4" /><span className="max-[720px]:hidden">정보</span>
               </button>
-              {!isPopout && !isMobileOS && <IconButton label="새 창에서 열기 (항상 위)" onClick={() => openChannelFloating(channel.channel_id)}><PictureInPicture2 /></IconButton>}
-              {isFloating && <IconButton label={onTop ? "항상 위에 표시 끄기" : "항상 위에 표시"} onClick={() => void toggleOnTop()}>{onTop ? <Pin /> : <PinOff />}</IconButton>}
+              {!isPopout && !isMobileOS && <IconButton label="새 창에서 열기" onClick={() => openChannelFloating(channel.channel_id)}><PictureInPicture2 /></IconButton>}
+              {isFloating && <IconButton label={onTop ? "다른 창 위에 고정 해제" : "다른 창 위에 고정"} onClick={() => void toggleOnTop()}>{onTop ? <Pin /> : <PinOff />}</IconButton>}
               <IconButton label={muted ? "알림 켜기" : "알림 끄기"} onClick={() => void toggleMute()}>{muted ? <BellOff /> : <Bell />}</IconButton>
             </div>
           </>

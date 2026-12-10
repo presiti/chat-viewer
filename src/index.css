@@ -228,3 +228,6 @@ aside ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--acc
 .md-doc .md-mermaid.md-mermaid-ok { background: transparent; }
 .md-doc .md-mermaid svg { max-width: 100%; height: auto; }
 .md-doc .md-mermaid-error { margin-bottom: 6px; font-size: 12px; color: #ef4444; text-align: left; }
+
+/* Instant tooltip (see src/lib/tooltip.ts). */
+.tooltip { position: fixed; z-index: 2147483000; display: none; pointer-events: none; max-width: 280px; padding: 4px 8px; border-radius: 6px; background: #1d1e22; color: #f4f4f6; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 4px 14px rgba(0,0,0,.28); font-size: 12px; line-height: 1.4; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }

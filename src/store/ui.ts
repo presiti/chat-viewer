@@ -27,8 +27,10 @@ interface UiState {
   sidebarCollapsed: boolean;
   /** The sidebar shrinks to its icon rail and opens over the chat while the pointer is on it. */
   sidebarAutoHide: boolean;
-  /** New floating windows start always-on-top (settings → 플로팅 창). */
   setSidebarAutoHide: (v: boolean) => void;
+  /** 새 창(플로팅 창)을 열 때 다른 창 위에 계속 띄울지 (설정 → 모양 → 새 창). */
+  floatingOnTop: boolean;
+  setFloatingOnTop: (v: boolean) => void;
   /** Auto-hide only: the sidebar was opened on purpose (click, shortcut, another page) and stays open until the chat is used again. */
   sidebarPeek: boolean;
   setSidebarPeek: (v: boolean) => void;
@@ -117,7 +119,7 @@ interface UiState {
 }
 
 const KEY = "chat-viewer:ui";
-type Persisted = Pick<UiState, "sidebarCollapsed" | "sidebarAutoHide" | "rightPanel" | "threadsExpanded" | "threadOverrides" | "sectionsCollapsed" | "sidebar" | "appearance" | "channelTabs" | "railFolded" | "fileKinds" | "desktopNotify" | "replyNotify" | "readReceipts">;
+type Persisted = Pick<UiState, "sidebarCollapsed" | "sidebarAutoHide" | "floatingOnTop" | "rightPanel" | "threadsExpanded" | "threadOverrides" | "sectionsCollapsed" | "sidebar" | "appearance" | "channelTabs" | "railFolded" | "fileKinds" | "desktopNotify" | "replyNotify" | "readReceipts">;
 const load = (): Partial<Persisted> => {
   try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; }
 };
@@ -125,7 +127,7 @@ const persist = (s: Persisted) => {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignore */ }
 };
 
-const snapshot = (s: UiState): Persisted => ({ sidebarCollapsed: s.sidebarCollapsed, sidebarAutoHide: s.sidebarAutoHide, rightPanel: s.rightPanel, threadsExpanded: s.threadsExpanded, threadOverrides: s.threadOverrides, sectionsCollapsed: s.sectionsCollapsed, sidebar: s.sidebar, appearance: s.appearance, channelTabs: s.channelTabs, railFolded: s.railFolded, fileKinds: s.fileKinds, desktopNotify: s.desktopNotify, replyNotify: s.replyNotify, readReceipts: s.readReceipts });
+const snapshot = (s: UiState): Persisted => ({ sidebarCollapsed: s.sidebarCollapsed, sidebarAutoHide: s.sidebarAutoHide, floatingOnTop: s.floatingOnTop, rightPanel: s.rightPanel, threadsExpanded: s.threadsExpanded, threadOverrides: s.threadOverrides, sectionsCollapsed: s.sectionsCollapsed, sidebar: s.sidebar, appearance: s.appearance, channelTabs: s.channelTabs, railFolded: s.railFolded, fileKinds: s.fileKinds, desktopNotify: s.desktopNotify, replyNotify: s.replyNotify, readReceipts: s.readReceipts });
 const loadDesktopNotify = (): DesktopNotify => {
   const saved = (load().desktopNotify ?? {}) as Partial<DesktopNotify> & { enabled?: boolean };
   // Older builds stored `enabled`; map it onto the three-way mode.
@@ -146,6 +148,8 @@ export const useUi = create<UiState>((set, get) => ({
   sidebarCollapsed: load().sidebarCollapsed ?? false,
   sidebarAutoHide: load().sidebarAutoHide ?? false,
   setSidebarAutoHide: (sidebarAutoHide) => { set({ sidebarAutoHide }); persist(snapshot(get())); },
+  floatingOnTop: load().floatingOnTop ?? true,
+  setFloatingOnTop: (floatingOnTop) => { set({ floatingOnTop }); persist(snapshot(get())); },
   sidebarPeek: false,
   setSidebarPeek: (sidebarPeek) => set({ sidebarPeek }),
   closedTabs: [],

@@ -39,6 +39,10 @@ export const isMacDesktop = typeof navigator !== "undefined" && /Mac/i.test(navi
 export const isFloating: boolean = (() => {
   try { return new URLSearchParams(window.location.search).has("float"); } catch { return false; }
 })();
+/** Whether this chat window started on top of other windows (`top=0` in its address means it did not). */
+export const floatStartsOnTop: boolean = (() => {
+  try { return new URLSearchParams(window.location.search).get("top") !== "0"; } catch { return true; }
+})();
 /** Chat windows listen passively and leave notifications to the main window. */
 export const isPopout: boolean = isFloating;
 /** The channel this chat window was opened with. */
@@ -51,12 +55,14 @@ export const FLOAT_PREFIX = "chat-float-";
 export const MAX_FLOATING = 6;
 
 /**
- * Opens one chat in a small window (always on top) with nothing but that chat. One window per chat (asking again brings
+ * Opens one chat in a small window (on top of other windows unless the 설정 says otherwise) with nothing but that chat. One window per chat (asking again brings
  * it forward), at most MAX_FLOATING at once. Returns false when the limit is reached.
  */
 export async function openFloatingWindow(channelId: number, title: string): Promise<boolean> {
   const { WebviewWindow, getAllWebviewWindows } = await import("@tauri-apps/api/webviewWindow");
   const { usePopouts } = await import("../store/popout");
+  const { useUi } = await import("../store/ui");
+  const onTop = useUi.getState().floatingOnTop;
   const label = `${FLOAT_PREFIX}${channelId}`;
   const existing = await WebviewWindow.getByLabel(label);
   if (existing) { usePopouts.getState().add(channelId); await existing.unminimize().catch(() => undefined); await existing.setFocus().catch(() => undefined); return true; }
@@ -67,8 +73,8 @@ export async function openFloatingWindow(channelId: number, title: string): Prom
   const x = Math.max(0, window.screen.availWidth - width - 24 - open * step);
   const y = 48 + open * step;
   const win = new WebviewWindow(label, {
-    url: `index.html?float=${channelId}`, title, width, height, x, y, minWidth: 300, minHeight: 320,
-    alwaysOnTop: true, titleBarStyle: "overlay", hiddenTitle: true,
+    url: `index.html?float=${channelId}${onTop ? "" : "&top=0"}`, title, width, height, x, y, minWidth: 300, minHeight: 320,
+    alwaysOnTop: onTop, titleBarStyle: "overlay", hiddenTitle: true,
   });
   usePopouts.getState().add(channelId);
   void win.once("tauri://destroyed", () => usePopouts.getState().remove(channelId));
