@@ -5,6 +5,8 @@ mod index;
 mod session;
 mod socket;
 mod upload;
+#[cfg(target_os = "macos")]
+mod macos_notify;
 
 use std::sync::Arc;
 
@@ -239,36 +241,48 @@ async fn socket_emit(state: State<'_, AppState>, event: String, data: Option<Val
     }
 }
 
-/// Shows a system notification.
-///
-/// macOS dev builds are a bare binary, so `NSUserNotificationCenter` (which the notification plugin
-/// uses) drops everything on recent macOS; `osascript display notification` still works there.
-/// Bundled builds and other platforms go through the plugin. `sound` is a system sound name,
-/// "default" for the alert sound, or empty/None for silent.
+/// Shows a system notification through the notification plugin (macOS Notification Center, Windows toast,
+/// freedesktop elsewhere). `sound` is a system sound name, "default" for the alert sound, or empty/None for silent.
+/// macOS dev builds are a bare binary without a bundle id, so the plugin posts them as Terminal; bundled builds
+/// post as Chat Viewer and ask for permission on first use.
 #[tauri::command]
 async fn notify_native(app: AppHandle, title: String, body: String, sound: Option<String>) -> Result<()> {
-    let sound = sound.filter(|s| !s.is_empty());
-    #[cfg(target_os = "macos")]
-    if tauri::is_dev() {
-        let esc = |t: &str| t.replace('\\', "\\\\").replace('"', "\\\"");
-        let mut script = format!("display notification \"{}\" with title \"{}\"", esc(&body), esc(&title));
-        if let Some(sn) = sound.as_deref() {
-            // AppleScript has no "default" keyword; Ping is the closest stock sound.
-            let name = if sn == "default" { "Ping" } else { sn };
-            script.push_str(&format!(" sound name \"{}\"", esc(name)));
-        }
-        let out = tokio::process::Command::new("osascript").arg("-e").arg(script).output().await.map_err(|e| AppError::Other(e.to_string()))?;
-        if !out.status.success() {
-            return Err(AppError::Other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
-        }
-        return Ok(());
-    }
     use tauri_plugin_notification::NotificationExt;
     let mut n = app.notification().builder().title(title).body(body);
-    if let Some(sn) = sound {
+    if let Some(sn) = sound.filter(|s| !s.is_empty()) {
         n = n.sound(if sn == "default" { "NSUserNotificationDefaultSoundName".to_string() } else { sn });
     }
     n.show().map_err(|e| AppError::Other(e.to_string()))
+}
+
+/// Plays a notification sound on its own, without a notification (settings "알림 소리 테스트").
+/// macOS: a named sound from /System/Library/Sounds via afplay; "default" is the user's alert sound (AppleScript `beep`).
+/// Elsewhere the sound only exists as part of a notification, so a notification carrying it is shown.
+#[tauri::command]
+async fn play_notify_sound(app: AppHandle, sound: String) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = &app;
+        let mut cmd = if sound == "default" || sound.is_empty() {
+            let mut c = tokio::process::Command::new("osascript");
+            c.arg("-e").arg("beep");
+            c
+        } else {
+            if !sound.chars().all(|c| c.is_ascii_alphanumeric()) {
+                return Err(AppError::Other(format!("unknown sound: {sound}")));
+            }
+            let mut c = tokio::process::Command::new("afplay");
+            c.arg(format!("/System/Library/Sounds/{sound}.aiff"));
+            c
+        };
+        let out = cmd.output().await.map_err(|e| AppError::Other(e.to_string()))?;
+        if !out.status.success() {
+            return Err(AppError::Other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    notify_native(app, "Chat Viewer".into(), "알림 소리 테스트".into(), Some(sound)).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -285,6 +299,8 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            macos_notify::present_while_frontmost();
             let data_dir = app.path().app_data_dir().expect("app data dir");
             session::init(data_dir.clone());
             app.manage(AppState {
@@ -300,6 +316,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             notify_native,
+            play_notify_sound,
             login,
             restore_session,
             logout,

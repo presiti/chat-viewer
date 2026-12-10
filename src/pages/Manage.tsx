@@ -14,7 +14,7 @@ import { fieldClass, primaryBtn } from "../components/Dialog";
 import { NotificationSettingsTable } from "../components/dialogs/NotificationSettingsDialog";
 import { Popover } from "../components/Popover";
 import { ChannelIcon } from "../components/ChannelIcon";
-import { NOTIFY_SOUNDS, testNotification } from "../store/notify";
+import { NOTIFY_SOUNDS, testNotification, testSound } from "../store/notify";
 import { openNotificationSettings } from "../lib/external";
 import { StatusSettings } from "../components/StatusSettings";
 import { confirmAsk } from "../lib/confirm";
@@ -96,26 +96,41 @@ function DeviceNotifySettings() {
   const serverSetting = useSession((s) => s.serverSetting);
   const receiptsAllowed = !!serverSetting?.allow_read_status;
   const [msg, setMsg] = useState<string | null>(null);
+  const [soundMsg, setSoundMsg] = useState<string | null>(null);
   const sel = "rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12.5px]";
+  const center = dn.mode !== "off";
+  const sub = "rounded-md border border-[var(--border)] p-3 flex flex-col gap-2 text-[13px]";
+  const subTitle = "text-[12px] font-semibold text-[var(--fg-muted)]";
   return (
     <section className="mb-6 rounded-md border border-[var(--border)] p-4">
-            <p className="mb-2 text-[11.5px] text-[var(--fg-muted)]">개발 빌드에서는 알림이 "Script Editor" 이름으로 표시됩니다. 처음 한 번 macOS가 허용 여부를 물으면 허용해 주세요. 시스템 설정 → 알림에서 Script Editor가 꺼져 있으면 보이지 않습니다.</p>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
-        <span className="inline-flex rounded-md border border-[var(--border)] overflow-hidden text-[12.5px]">
-          {([["off", "끔"], ["silent", "무음 (알림 센터만)"], ["sound", "소리"]] as const).map(([k, label]) => (
-            <button key={k} type="button" className={clsx("px-3 py-1", dn.mode === k ? "bg-[var(--accent)] text-[var(--accent-fg)]" : "hover:bg-[var(--hover)]")} onClick={() => set({ mode: k })}>{label}</button>
-          ))}
-        </span>
-        {dn.mode === "sound" && <label className="flex items-center gap-1.5">알림음 <select className={sel} value={dn.sound} onChange={(e) => set({ sound: e.target.value })}>{NOTIFY_SOUNDS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>}
-        <label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={dn.badge} onChange={(e) => set({ badge: e.target.checked })} /> Dock 아이콘에 안 읽은 수 표시</label>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className={clsx(sub, !center && "opacity-60")}>
+          <h3 className={subTitle}>소리</h3>
+          <label className={clsx("flex items-center gap-1.5", center ? "cursor-pointer" : "cursor-not-allowed")}><input type="checkbox" checked={dn.mode === "sound"} disabled={!center} onChange={(e) => set({ mode: e.target.checked ? "sound" : "silent" })} /> 알림이 올 때 소리 내기</label>
+          <label className="flex items-center gap-1.5">알림음 <select className={sel} value={dn.sound} disabled={dn.mode !== "sound"} onChange={(e) => set({ sound: e.target.value })}>{NOTIFY_SOUNDS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
+          <div><button type="button" className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[12.5px] hover:bg-[var(--hover)]" disabled={dn.mode !== "sound"} onClick={() => void testSound().then((e) => setSoundMsg(e ?? null))}>알림 소리 테스트</button></div>
+          {soundMsg && <p className="text-[11.5px]">{soundMsg}</p>}
+          {!center && <p className="text-[11px] text-[var(--fg-muted)]">소리는 알림과 함께 울립니다. 알림 센터 표시를 켜야 쓸 수 있습니다.</p>}
+        </div>
+        <div className={sub}>
+          <h3 className={subTitle}>알림 센터</h3>
+          <label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={center} onChange={(e) => set({ mode: e.target.checked ? "silent" : "off" })} /> 새 메시지를 알림 센터에 표시 (채널명 · 보낸 사람 · 내용)</label>
+          <label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={dn.badge} onChange={(e) => set({ badge: e.target.checked })} /> Dock 아이콘에 안 읽은 수 표시</label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[12.5px] hover:bg-[var(--hover)]" disabled={!center} onClick={() => void testNotification().then((e) => setMsg(e ?? "테스트 알림을 보냈습니다(소리 없음). 화면 오른쪽 위 또는 알림 센터를 확인하세요."))}>알림 센터 테스트</button>
+            <button type="button" className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[12.5px] hover:bg-[var(--hover)] inline-flex items-center gap-1" title="OS 알림 설정을 엽니다" onClick={openNotificationSettings}>시스템 알림 설정 열기 <ExternalLink className="w-3 h-3" /></button>
+          </div>
+          {msg && <p className="text-[11.5px]">{msg}</p>}
+          <p className="text-[11px] text-[var(--fg-muted)]">화면을 공유·미러링하는 동안에는 macOS가 배너를 숨기고 알림 센터에만 쌓습니다(시스템 설정 → 알림에서 바꿀 수 있음). 개발 빌드(<code>tauri dev</code>)에서는 알림이 "터미널" 이름으로 표시됩니다.</p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
         <label className="flex items-center gap-1.5 cursor-pointer" title="이 앱에서만 동작합니다. 채널별 표에서 채널마다 바꿀 수 있고, 스레드마다 끌 수도 있습니다."><input type="checkbox" checked={replyGlobal} onChange={(e) => setReplyGlobal(e.target.checked)} /> 내가 관련 없는 스레드의 댓글에도 알림 (기본값)</label>
         <label className={clsx("flex items-center gap-1.5", receiptsAllowed ? "cursor-pointer" : "opacity-60 cursor-not-allowed")} title={receiptsAllowed ? "내 메시지 옆에 아직 읽지 않은 사람 수(1:1은 1)를 표시합니다. 보고 있는 채널만 10초마다 서버에 묻습니다." : serverSetting ? "NAS 관리자가 Synology Chat의 '읽음 상태 표시'를 꺼 두었습니다." : "서버 설정을 아직 확인하지 못했습니다."}>
           <input type="checkbox" checked={readReceipts && receiptsAllowed} disabled={!receiptsAllowed} onChange={(e) => setReadReceipts(e.target.checked)} /> 내 메시지 읽음 표시 (안 읽은 사람 수){!receiptsAllowed && serverSetting && <span className="text-[11px] text-[var(--fg-muted)]">· 서버에서 꺼짐</span>}
         </label>
-        <button type="button" className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[12.5px] hover:bg-[var(--hover)]" disabled={dn.mode === "off"} onClick={() => void testNotification().then((e) => setMsg(e ?? "테스트 알림을 보냈습니다. 알림 센터를 확인하세요."))}>테스트 알림</button>
-        <button type="button" className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[12.5px] hover:bg-[var(--hover)] inline-flex items-center gap-1" title="OS 알림 설정을 엽니다" onClick={openNotificationSettings}>시스템 알림 설정 열기 <ExternalLink className="w-3 h-3" /></button>
       </div>
-      <p className="mt-2 text-[11px] text-[var(--fg-muted)]">채널별 "데스크톱" 수준(모든 메시지 · 멘션만 · 없음)과 음소거, 그리고 위의 알림 일시 중지를 따릅니다. 보고 있는 채널의 메시지는 알리지 않습니다.{msg && <span className="ml-2 text-[var(--fg)]">{msg}</span>}</p>
+      <p className="mt-2 text-[11px] text-[var(--fg-muted)]">채널별 "데스크톱" 수준(모든 메시지 · 멘션만 · 없음)과 음소거, 그리고 위의 알림 일시 중지를 따릅니다. 보고 있는 채널의 메시지는 알리지 않습니다.</p>
     </section>
   );
 }
@@ -690,7 +705,7 @@ export function Manage() {
         {tab === "hidden" && renderHidden()}
         {tab === "notifications" && <>
           <StatusSettings />
-          <h2 className="mb-2 text-[12px] font-semibold text-[var(--fg-muted)]">이 기기에서 알리는 방식</h2>
+          <h2 className="mb-2 text-[12px] font-semibold text-[var(--fg-muted)]">소리 및 알림 센터</h2>
           <DeviceNotifySettings />
           <h2 className="mb-2 text-[12px] font-semibold text-[var(--fg-muted)]">채널별 알림</h2>
           <NotificationSettingsTable />
