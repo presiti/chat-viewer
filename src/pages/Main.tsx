@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { AppWindow, Bell, BellOff, ChevronLeft, Info, Pin, PinOff, Search, Star, Users } from "lucide-react";
+import { PictureInPicture2, Bell, BellOff, ChevronLeft, Info, Pin, PinOff, Search, Star, Users } from "lucide-react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { chat } from "../api/client";
 import { channelLabel, useChat, userLabel } from "../store/chat";
@@ -37,22 +37,11 @@ import { ImageViewerHost } from "../components/ImageViewer";
 import { TextViewerHost } from "../components/TextViewer";
 import { WhatsNew } from "../components/WhatsNew";
 import { About } from "./About";
-import { listen, emit } from "@tauri-apps/api/event";
 import { usePopouts } from "../store/popout";
-import { isCompactNow, isFloating, isMacDesktop, isMobileOS, isPopout, openChatWindow, popoutChannelId, POPOUT_CHANGED, POPOUT_LABEL, POPOUT_OPEN, useCompact, usePanelOverlay } from "../lib/platform";
+import { openChannelFloating } from "../lib/moveToWindow";
+import { isCompactNow, isFloating, isMacDesktop, isMobileOS, isPopout, closeFloatingWindow, openFloatingWindow, popoutChannelId, useCompact, usePanelOverlay } from "../lib/platform";
 
 const LAST_CHANNEL_KEY = "chat-viewer:last-channel";
-
-/** With the tab bar on, a chat sent to its own window leaves the bar and the neighbouring tab takes over, like dragging a browser tab out. */
-function moveTabToWindow(channelId: number, compact: boolean) {
-  const ui = useUi.getState();
-  const { enabled, open } = ui.channelTabs;
-  if (!enabled || !open.includes(channelId)) return;
-  const i = open.indexOf(channelId);
-  const next = open[i + 1] ?? open[i - 1];
-  ui.closeTab(channelId);
-  if (next && !compact) void useChat.getState().selectChannel(next);
-}
 
 export function Main() {
   const ready = useChat((s) => s.ready);
@@ -75,7 +64,7 @@ export function Main() {
   const view = useUi((s) => s.view);
   // A floating window always uses the single-chat layout, however wide it is dragged.
   const compact = useCompact() || isFloating;
-  const [onTop, setOnTop] = useState(() => useUi.getState().floatingOnTop);
+  const [onTop, setOnTop] = useState(true);
   const toggleOnTop = async () => {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     const next = !onTop;
@@ -95,7 +84,6 @@ export function Main() {
     let stop: (() => void) | undefined;
     let stopBadge: (() => void) | undefined;
     let stopUpdate: (() => void) | undefined;
-    let stopPop: (() => void) | undefined;
     let cancelled = false;
     (async () => {
       try {
@@ -116,14 +104,9 @@ export function Main() {
         if (isPopout) {
           if (popoutChannelId) useUi.getState().setMobileScreen("chat");
           if (popoutChannelId && chans[popoutChannelId]) void selectChannel(popoutChannelId);
-          // The main window re-targets this one window when another chat is sent to it.
-          const un = await listen<{ channelId: number }>(POPOUT_OPEN, (e) => { useUi.getState().setView("channel"); void selectChannel(e.payload.channelId); });
-          if (cancelled) un(); else stopPop = un;
           void useSession.getState().loadPrefs();
           return;
         }
-        const unc = await listen<{ channelId: number | null }>(POPOUT_CHANGED, (e) => usePopouts.getState().set(e.payload.channelId));
-        if (cancelled) unc(); else stopPop = unc;
         if (first && !isCompactNow()) void selectChannel(first); // single-column: start on the list, do not open (and mark read) a chat
         // Build/refresh the local search index in the background.
         setTimeout(() => void useIndexer.getState().start(), 1500);
@@ -133,11 +116,8 @@ export function Main() {
         if (!isMobileOS) stopUpdate = startUpdateChecks();
       } catch { /* error is shown from store */ }
     })();
-    return () => { cancelled = true; stop?.(); stopBadge?.(); stopUpdate?.(); stopPop?.(); };
+    return () => { cancelled = true; stop?.(); stopBadge?.(); stopUpdate?.(); };
   }, [loadInitial, selectChannel]);
-
-  // The popout tells the main window which chat it is showing (for the icon in the list).
-  useEffect(() => { if (isPopout && !isFloating) void emit(POPOUT_CHANGED, { channelId: activeId }); }, [activeId]);
 
   useEffect(() => {
     if (activeId && !isPopout) try { localStorage.setItem(LAST_CHANNEL_KEY, String(activeId)); } catch { /* ignore */ }
@@ -253,7 +233,7 @@ export function Main() {
               <button type="button" onClick={() => toggleInfo(panel === "info" && infoTab !== "members" ? infoTab : "about")} title="채널 정보: 정보·고정·파일·링크·투표 (⌘I)" className={clsx("inline-flex items-center gap-1.5 h-8 rounded-md px-2.5 text-[12.5px] border transition-colors", panel === "info" && infoTab !== "members" ? "bg-[var(--accent)]/12 text-[var(--accent)] border-transparent" : "text-[var(--fg-muted)] border-[var(--border)] hover:bg-[var(--hover)] hover:text-[var(--fg)]")}>
                 <Info className="w-4 h-4" /><span className="max-[720px]:hidden">정보</span>
               </button>
-              {!isPopout && !isMobileOS && <IconButton label="새 창에서 열기" onClick={() => { void openChatWindow(channel.channel_id, channelLabel(channel, users, me)); setRightPanel("none"); if (compact) setMobileScreen("list"); useChat.setState({ activeChannelId: null }); /* the chat lives in the other window now */ moveTabToWindow(channel.channel_id, compact); }}><AppWindow /></IconButton>}
+              {!isPopout && !isMobileOS && <IconButton label="새 창에서 열기 (항상 위)" onClick={() => openChannelFloating(channel.channel_id)}><PictureInPicture2 /></IconButton>}
               {isFloating && <IconButton label={onTop ? "항상 위에 표시 끄기" : "항상 위에 표시"} onClick={() => void toggleOnTop()}>{onTop ? <Pin /> : <PinOff />}</IconButton>}
               <IconButton label={muted ? "알림 켜기" : "알림 끄기"} onClick={() => void toggleMute()}>{muted ? <BellOff /> : <Bell />}</IconButton>
             </div>
@@ -345,7 +325,7 @@ export function Main() {
 
 /** Main window with no chat selected: if the last one was moved to the separate window, say so and offer the way back. */
 function MovedNotice() {
-  const popped = usePopouts((s) => s.current);
+  const popped = usePopouts((s) => s.open[s.open.length - 1]);
   const ch = useChat((s) => (popped ? s.channels[popped] : undefined));
   const users = useChat((s) => s.users);
   const me = useSession((s) => s.info?.user_id);
@@ -354,18 +334,16 @@ function MovedNotice() {
   if (!popped || !ch) return <div className="flex-1 flex items-center justify-center text-[var(--fg-muted)]">채널을 선택하세요</div>;
   const label = channelLabel(ch, users, me);
   const bringBack = async () => {
-    const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
-    await (await WebviewWindow.getByLabel(POPOUT_LABEL))?.close().catch(() => undefined);
-    usePopouts.getState().set(null);
+    await closeFloatingWindow(ch.channel_id);
     setView("channel");
     void selectChannel(ch.channel_id);
   };
   return (
     <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
-      <AppWindow className="h-8 w-8 text-[var(--fg-muted)]" />
+      <PictureInPicture2 className="h-8 w-8 text-[var(--fg-muted)]" />
       <div className="text-[14px]"><b>{label}</b> 채널은 새 창에서 열려 있습니다</div>
       <div className="flex gap-2">
-        <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[13px] hover:bg-[var(--hover)]" onClick={() => void openChatWindow(ch.channel_id, label)}>새 창 보기</button>
+        <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[13px] hover:bg-[var(--hover)]" onClick={() => void openFloatingWindow(ch.channel_id, label)}>새 창 보기</button>
         <button type="button" className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-[13px] font-medium text-[var(--accent-fg)]" onClick={() => void bringBack()}>이 창으로 가져오기</button>
       </div>
     </div>

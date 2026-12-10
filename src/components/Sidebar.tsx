@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { AppWindow, BellOff, PictureInPicture2, Bookmark, Bot, Check, ChevronDown, ChevronRight, EyeOff, Hash, Lock, LogOut, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pin, PinOff, SlidersHorizontal, Star, StarOff } from "lucide-react";
+import { PictureInPicture2, BellOff, Bookmark, Bot, Check, ChevronDown, ChevronRight, EyeOff, Hash, Lock, LogOut, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Search, SlidersHorizontal, Star, StarOff } from "lucide-react";
 import type { Channel } from "../api/types";
 import { auth, chat } from "../api/client";
 import { channelLabel, useChat, userBadge, userLabel } from "../store/chat";
@@ -22,9 +22,9 @@ import { useAway } from "../lib/away";
 import { useUpdate } from "../store/update";
 import { SnoozeMenu } from "./SnoozeMenu";
 import { HELP_URL, officialWebUrl, openExternal } from "../lib/external";
-import { isMobileOS, MAX_FLOATING, openChatWindow, openFloatingWindow, useCompact } from "../lib/platform";
-import { useToast } from "../store/toast";
+import { isMobileOS, openFloatingWindow, useCompact } from "../lib/platform";
 import { usePopouts } from "../store/popout";
+import { openChannelFloating } from "../lib/moveToWindow";
 import { buildSections, isLocalHidden, isServerHidden, sectionDefs, unreadAlertEntries, type ChannelGroup, type Entry, type SectionKey, type SectionSort } from "../lib/sidebarOrder";
 import { Archive, BellRing, CircleHelp, ExternalLink, EyeOff as EyeOffIcon, Folder, FolderOpen, FolderPlus, Folders, Globe, Inbox, Info, MessageCircle, Moon, Pencil, Plus, Puzzle, Settings, Trash2, UserRound, X } from "lucide-react";
 import { confirmAsk } from "../lib/confirm";
@@ -280,7 +280,7 @@ function RoomGlyph({ ch, label, me, size }: { ch: Channel; label: string; me?: n
 
 function RailTile({ ch, label, active, me, onClick, onContext }: { ch: Channel; label: string; active: boolean; me?: number; onClick: () => void; onContext: (e: React.MouseEvent) => void }) {
   const mentions = ch.unread_mention + ch.unread_mention_comment;
-  const popped = usePopouts((s) => s.current === ch.channel_id);
+  const popped = usePopouts((s) => s.open.includes(ch.channel_id));
   return (
     <button
       onClick={onClick}
@@ -289,7 +289,7 @@ function RailTile({ ch, label, active, me, onClick, onContext }: { ch: Channel; 
       className={clsx("relative mx-auto flex h-9 w-11 items-center justify-center rounded-lg transition-colors", active ? "ring-2 ring-inset ring-[var(--accent)]" : "hover:bg-[var(--side-hover)]")}
     >
       <RoomGlyph ch={ch} label={label} me={me} size={28} />
-      {popped && <span title="새 창에서 열려 있음" className="absolute -bottom-[2px] -right-[2px] flex h-4 w-4 items-center justify-center rounded bg-[var(--bg-sidebar)] ring-1 ring-[color-mix(in_srgb,var(--ink-sidebar)_30%,transparent)]"><AppWindow className="h-3 w-3 text-[var(--ink-sidebar)]" /></span>}
+      {popped && <span title="새 창에서 열려 있음" className="absolute -bottom-[2px] -right-[2px] flex h-4 w-4 items-center justify-center rounded bg-[var(--bg-sidebar)] ring-1 ring-[color-mix(in_srgb,var(--ink-sidebar)_30%,transparent)]"><PictureInPicture2 className="h-3 w-3 text-[var(--ink-sidebar)]" /></span>}
       {mentions > 0 ? (
         <span className="absolute top-0 right-0 min-w-[16px] rounded-full bg-red-500 px-1 text-[10px] font-bold text-white text-center">{mentions}</span>
       ) : ch.unread > 0 && !active ? (
@@ -303,7 +303,7 @@ function ChannelRow({ ch, label, active, online, badge, me, onClick, onContext }
   const unread = ch.unread > 0;
   const mentions = ch.unread_mention + ch.unread_mention_comment;
   const muted = ch.preferences?.notification_mute || !!badge;
-  const popped = usePopouts((s) => s.current === ch.channel_id);
+  const popped = usePopouts((s) => s.open.includes(ch.channel_id));
   return (
     <button
       onClick={onClick}
@@ -320,7 +320,7 @@ function ChannelRow({ ch, label, active, online, badge, me, onClick, onContext }
       <span className="truncate flex-1">{label}</span>
       {badge && <span className="rounded px-1 text-[10px] leading-[15px] border border-current opacity-70">{badge}</span>}
       {ch.preferences?.notification_mute && <BellOff className="w-3 h-3 opacity-60" />}
-      {popped && <AppWindow className="w-3.5 h-3.5 opacity-80" aria-label="새 창에서 열려 있음" />}
+      {popped && <PictureInPicture2 className="w-3.5 h-3.5 opacity-80" aria-label="새 창에서 열려 있음" />}
       {mentions > 0 && (
         <span className={clsx("min-w-[18px] px-1 rounded-full text-[11px] font-bold text-center", active ? "bg-[var(--accent-fg)] text-[var(--accent)]" : "bg-red-500 text-white")}>{mentions}</span>
       )}
@@ -352,6 +352,8 @@ export function Sidebar() {
   const view = useUi((s) => s.view);
   const setView = useUi((s) => s.setView);
   const [filter, setFilter] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [wantSearch, setWantSearch] = useState(false);
   // Picking a result (a channel row, a person's 1:1, or the card's "1:1 메시지 보내기") moves to that chat;
   // the search has done its job then, so the list goes back to normal instead of staying filtered.
   const lastActive = useRef(activeId);
@@ -411,6 +413,7 @@ export function Sidebar() {
   useEffect(() => { if (autoHide) setPeek(view !== "channel"); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, autoHide]);
   const collapsed = autoHide ? !(peek || hover || !!menu || !!barMenu || userMenu || snoozeOpen) : storedCollapsed && !compact;
+  useEffect(() => { if (wantSearch && !collapsed) { searchRef.current?.focus(); setWantSearch(false); } }, [wantSearch, collapsed]);
   const userMenuAnchor = useRef<HTMLButtonElement>(null);
   const prefs0 = useSession((s) => s.prefs);
   const serverNow = useSession((s) => s.serverNow);
@@ -487,7 +490,7 @@ export function Sidebar() {
   // A chat that already has its own window is shown there: clicking it brings that window forward.
   const open = (id: number) => {
     setFilter(""); // a picked search result ends the search, even when that chat is already the open one
-    if (usePopouts.getState().current === id && !isMobileOS) { const c = useChat.getState().channels[id]; void openChatWindow(id, c ? channelLabel(c, useChat.getState().users, me) : "Chat Viewer"); return; }
+    if (usePopouts.getState().open.includes(id) && !isMobileOS) { const c = useChat.getState().channels[id]; void openFloatingWindow(id, c ? channelLabel(c, useChat.getState().users, me) : "Chat Viewer"); return; }
     setView("channel"); void selectChannel(id);
   };
   const row = (x: Entry) => {
@@ -602,6 +605,7 @@ export function Sidebar() {
         <div className="px-4 h-11 titlebar-nodrag flex items-center gap-1">
           <div className="relative flex-1 min-w-0">
           <input
+            ref={searchRef}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Escape") setFilter(""); if (e.key === "Enter" && filter.trim()) { useSearch.getState().openWith(filter.trim()); setFilter(""); } }}
@@ -613,8 +617,14 @@ export function Sidebar() {
           <IconButton label="사이드바 관리 (정렬·숨기기)" size="sm" className="!text-[color-mix(in_srgb,var(--ink-sidebar)_85%,transparent)] hover:!text-[var(--ink-sidebar)] hover:bg-[var(--side-hover)]" onClick={() => openManage("sections", { section: "channels" })}><SlidersHorizontal /></IconButton>
         </div>
       )}
-      {/* The rail has no search box; keep its height so the list starts at the same y in both layouts. */}
-      {collapsed && <div className="h-11 shrink-0" />}
+      {/* The rail has no room for the box: a search button stands in (same row height, so the list starts at the same y), and opens the sidebar with the box focused. */}
+      {collapsed && (
+        <div className="h-11 shrink-0 titlebar-nodrag flex items-center justify-center">
+          <button type="button" title="채널·사람 찾기" aria-label="채널·사람 찾기" className="flex h-9 w-11 items-center justify-center rounded-lg text-[var(--fg-sidebar)] hover:bg-[var(--side-hover)]" onClick={() => { setWantSearch(true); if (autoHide) setPeek(true); else toggleSidebar(); }}>
+            <Search className="w-5 h-5" />
+          </button>
+        </div>
+      )}
 
       <nav key={collapsed ? "rail" : "wide"} className={clsx("anim-fade flex-1 overflow-y-auto pb-4 titlebar-nodrag", collapsed ? "px-2 no-scrollbar" : "px-4")}>
         {/* My collection: user-level items (bookmarks, threads, reminders, scheduled) */}
@@ -715,10 +725,9 @@ export function Sidebar() {
             <>
               <button className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--hover)]" onClick={() => {
                 setMenu(null);
-                const title = channelLabel(menuChannel, useChat.getState().users, me);
-                void openFloatingWindow(menuChannel.channel_id, title, useUi.getState().floatingOnTop).then((ok) => { if (!ok) useToast.getState().push("info", `플로팅 창은 최대 ${MAX_FLOATING}개까지 열 수 있습니다. 하나를 닫고 다시 시도하세요.`); });
+                openChannelFloating(menuChannel.channel_id);
               }}>
-                <PictureInPicture2 className="w-4 h-4" /> 플로팅 창으로 열기
+                <PictureInPicture2 className="w-4 h-4" /> 새 창에서 열기
               </button>
               <div className="my-1 h-px bg-[var(--border)]" />
             </>

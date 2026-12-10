@@ -4,6 +4,8 @@ import clsx from "clsx";
 import { Check } from "lucide-react";
 import { useChat } from "../store/chat";
 import { useUi } from "../store/ui";
+import { isMobileOS } from "../lib/platform";
+import { openChannelFloating } from "../lib/moveToWindow";
 
 export interface TabBarMenuState { x: number; y: number; /** The tab that was right-clicked, if any. */ tab: number | null }
 
@@ -41,9 +43,10 @@ export function TabBarMenu({ menu, onClose }: { menu: TabBarMenuState; onClose: 
   const done = (fn: () => void) => () => { onClose(); fn(); };
   const onTab = tabs.enabled && menu.tab != null;
   return createPortal(
-    <div className="popover fixed z-50 py-1 w-[220px] text-[13px]" style={{ left: Math.min(menu.x, window.innerWidth - 228), top: Math.min(menu.y, window.innerHeight - 230) }} onMouseDown={(e) => e.stopPropagation()}>
+    <div className="popover fixed z-50 py-1 w-[220px] text-[13px]" style={{ left: Math.min(menu.x, window.innerWidth - 228), top: Math.min(menu.y, window.innerHeight - 262) }} onMouseDown={(e) => e.stopPropagation()}>
       {onTab && (
         <>
+          {!isMobileOS && <button className={item} onClick={done(() => openChannelFloating(menu.tab!))}>새 창에서 열기</button>}
           <button className={item} onClick={done(() => closeOne(menu.tab!))}>탭 닫기</button>
           {tabs.open.length > 1 && <button className={item} onClick={done(() => { closeTabs(menu.tab!); show(menu.tab!); })}>다른 탭 모두 닫기</button>}
           <div className="my-1 h-px bg-[var(--border)]" />
