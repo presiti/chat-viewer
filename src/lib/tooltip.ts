@@ -1,7 +1,8 @@
 /**
  * Instant tooltips. The browser's own `title` tooltip waits about a second before it shows (and macOS WebKit is slower
- * still), so this takes over: while the pointer is on an element with a `title`, the attribute is lifted off (so the
- * native tooltip cannot appear), the text shows at once in our own bubble, and the attribute is put back on leave.
+ * still), so this takes over: while the pointer is on an element with a `title`, the attribute is emptied (so the
+ * native tooltip cannot appear), the text shows at once in our own bubble, and the text is put back on leave.
+ * A label that changes while hovered (알림 끄기 → 알림 켜기) is caught too, so the native tooltip never gets a turn.
  * Nothing in the components has to change — every existing `title="…"` (IconButton labels included) works as before.
  */
 let tip: HTMLDivElement | null = null;
@@ -18,15 +19,26 @@ function bubble(): HTMLDivElement {
   return tip;
 }
 
+// Watches the hovered element: the app may rewrite or drop its `title` while the bubble is up.
+const watcher = new MutationObserver(() => {
+  if (!cur) return;
+  const next = cur.getAttribute("title");
+  if (next === "") return; // our own emptying
+  if (next === null || !next.trim()) { saved = ""; hide(); return; }
+  show(cur, next.trim());
+});
+
 function hide() {
-  if (cur) { if (!cur.hasAttribute("title")) cur.setAttribute("title", saved); cur = null; saved = ""; }
+  watcher.disconnect();
+  if (cur) { if (saved && cur.getAttribute("title") === "") cur.setAttribute("title", saved); cur = null; saved = ""; }
   if (tip) tip.style.display = "none";
 }
 
 function show(el: HTMLElement, text: string) {
   cur = el;
   saved = text;
-  el.removeAttribute("title");
+  el.setAttribute("title", "");
+  watcher.observe(el, { attributes: true, attributeFilter: ["title"] });
   const t = bubble();
   t.textContent = text;
   t.style.display = "block";
