@@ -18,7 +18,7 @@ export const NOTIFY_SOUNDS: { key: string; label: string }[] = [
 
 const notified = new Set<number>();
 
-/** Shows a notification through the Rust side (osascript in macOS dev builds, the plugin otherwise). */
+/** Shows a notification through the Rust side (the notification plugin). */
 async function show(title: string, body: string) {
   const { mode, sound } = useUi.getState().desktopNotify;
   await invoke("notify_native", { title, body, sound: mode === "sound" ? sound || "default" : null });
@@ -83,9 +83,15 @@ export function notifyForPost(channelId: number, post: Post) {
   void show(ch.type === "anonymous" && where === who ? who : `${where} · ${who}`, body.slice(0, 200)).catch(() => null);
 }
 
-/** Sends a sample notification (settings page). Returns an error string when it fails. */
+/** Shows a sample notification without sound (settings page). Returns an error string when it fails. */
 export async function testNotification(): Promise<string | null> {
-  try { await show("Chat Viewer", "알림 테스트입니다. 새 메시지가 오면 이렇게 표시됩니다."); return null; }
+  try { await invoke("notify_native", { title: "Chat Viewer", body: "알림 센터 테스트입니다. 새 메시지가 오면 채널명 · 보낸 사람과 내용이 이렇게 표시됩니다.", sound: null }); return null; }
+  catch (e) { return (e as { message?: string })?.message ?? String(e); }
+}
+
+/** Plays the chosen notification sound alone (settings page). Returns an error string when it fails. */
+export async function testSound(): Promise<string | null> {
+  try { await invoke("play_notify_sound", { sound: useUi.getState().desktopNotify.sound || "default" }); return null; }
   catch (e) { return (e as { message?: string })?.message ?? String(e); }
 }
 
