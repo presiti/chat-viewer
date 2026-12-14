@@ -255,6 +255,22 @@ async fn notify_native(app: AppHandle, title: String, body: String, sound: Optio
     n.show().map_err(|e| AppError::Other(e.to_string()))
 }
 
+/// Opens the OS notification settings page. Done here (not through the webview's opener scope) so a failure comes back as text.
+#[tauri::command]
+async fn open_notification_settings(app: AppHandle) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    #[cfg(target_os = "macos")]
+    let url = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+    #[cfg(target_os = "windows")]
+    let url = "ms-settings:notifications";
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let url = "";
+    if url.is_empty() {
+        return Err(AppError::Other("이 운영체제는 알림 설정 열기를 지원하지 않습니다".into()));
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| AppError::Other(e.to_string()))
+}
+
 /// Plays a notification sound on its own, without a notification (settings "알림 소리 테스트").
 /// macOS: a named sound from /System/Library/Sounds via afplay; "default" is the user's alert sound (AppleScript `beep`).
 /// Elsewhere the sound only exists as part of a notification, so a notification carrying it is shown.
@@ -262,24 +278,22 @@ async fn notify_native(app: AppHandle, title: String, body: String, sound: Optio
 async fn play_notify_sound(app: AppHandle, sound: String) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
-        let _ = &app;
-        let mut cmd = if sound == "default" || sound.is_empty() {
-            let mut c = tokio::process::Command::new("osascript");
-            c.arg("-e").arg("beep");
-            c
-        } else {
-            if !sound.chars().all(|c| c.is_ascii_alphanumeric()) {
-                return Err(AppError::Other(format!("unknown sound: {sound}")));
+        if sound == "default" || sound.is_empty() {
+            let out = tokio::process::Command::new("osascript").arg("-e").arg("beep").output().await.map_err(|e| AppError::Other(e.to_string()))?;
+            if !out.status.success() {
+                return Err(AppError::Other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
             }
-            let mut c = tokio::process::Command::new("afplay");
-            c.arg(format!("/System/Library/Sounds/{sound}.aiff"));
-            c
-        };
-        let out = cmd.output().await.map_err(|e| AppError::Other(e.to_string()))?;
-        if !out.status.success() {
-            return Err(AppError::Other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+            return Ok(());
         }
-        Ok(())
+        if !sound.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(AppError::Other(format!("unknown sound: {sound}")));
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || { let _ = tx.send(macos_notify::play_stock_sound(&sound)); }).map_err(|e| AppError::Other(e.to_string()))?;
+        match rx.await {
+            Ok(true) => Ok(()),
+            _ => Err(AppError::Other("소리를 재생하지 못했습니다".into())),
+        }
     }
     #[cfg(not(target_os = "macos"))]
     notify_native(app, "Chat Viewer".into(), "알림 소리 테스트".into(), Some(sound)).await
@@ -317,6 +331,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             notify_native,
             play_notify_sound,
+            open_notification_settings,
             login,
             restore_session,
             logout,

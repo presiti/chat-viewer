@@ -47,7 +47,14 @@ export function SystemMessage({ post, flash }: { post: Post; flash?: boolean }) 
     case "post.pin": text = `${actor}이(가) 메시지 고정`; break;
     case "post.vote.update": text = `${actor}이(가) 투표 수정`; break;
     case "post.vote.close": text = `${actor}이(가) 투표 마감`; break;
-    case "channel.join": text = `${targets || actor} 참여`; break;
+    case "channel.join": {
+      // Invited: the inviter (trigger) differs from the people who joined (targets). Self-join has no distinct inviter.
+      const joinedIds = sp?.target_user_ids ?? [];
+      const inviterId = sp?.trigger_user_id ?? sp?.effective_user_id;
+      const invited = inviterId && joinedIds.length > 0 && !joinedIds.includes(inviterId);
+      text = invited ? `${who(inviterId)}이(가) ${targets} 초대` : `${targets || actor} 참여`;
+      break;
+    }
     case "channel.disjoin": text = `${targets || actor} 나감`; break;
     case "channel.kick": text = `${actor}이(가) ${targets} 내보냄`; break;
     case "channel.close": text = `${actor}이(가) 채널 보관`; break;
