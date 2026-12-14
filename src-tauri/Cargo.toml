@@ -1,6 +1,6 @@
 [package]
 name = "chat-viewer"
-version = "0.2.5"
+version = "0.2.6"
 description = "Lightweight Synology Chat desktop client"
 authors = ["duo"]
 license = "Apache-2.0"
