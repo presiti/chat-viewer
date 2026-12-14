@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useSession } from "../store/session";
 
@@ -21,8 +22,8 @@ export function officialArchiveUrl() {
 /** Synology knowledge-center help for Chat (Korean). */
 export const HELP_URL = "https://kb.synology.com/ko-kr/DSM/help/Chat/chat_desc?version=7";
 
-/** Opens this app's notification permission page in the OS settings (macOS / Windows). */
-export function openNotificationSettings() {
-  const win = navigator.userAgent.includes("Windows");
-  openExternal(win ? "ms-settings:notifications" : "x-apple.systempreferences:com.apple.Notifications-Settings.extension");
+/** Opens this app's notification permission page in the OS settings. Returns an error string when it fails. */
+export async function openNotificationSettings(): Promise<string | null> {
+  try { await invoke("open_notification_settings"); return null; }
+  catch (e) { return (e as { message?: string })?.message ?? String(e); }
 }

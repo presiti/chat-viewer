@@ -118,7 +118,7 @@ function DeviceNotifySettings() {
           <label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={dn.badge} onChange={(e) => set({ badge: e.target.checked })} /> Dock 아이콘에 안 읽은 수 표시</label>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[12.5px] hover:bg-[var(--hover)]" disabled={!center} onClick={() => void testNotification().then((e) => setMsg(e ?? "테스트 알림을 보냈습니다(소리 없음). 화면 오른쪽 위 또는 알림 센터를 확인하세요."))}>알림 센터 테스트</button>
-            <button type="button" className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[12.5px] hover:bg-[var(--hover)] inline-flex items-center gap-1" title="OS 알림 설정을 엽니다" onClick={openNotificationSettings}>시스템 알림 설정 열기 <ExternalLink className="w-3 h-3" /></button>
+            <button type="button" className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[12.5px] hover:bg-[var(--hover)] inline-flex items-center gap-1" title="OS 알림 설정을 엽니다" onClick={() => void openNotificationSettings().then((e) => setMsg(e ? `알림 설정을 열지 못했습니다: ${e}` : null))}>시스템 알림 설정 열기 <ExternalLink className="w-3 h-3" /></button>
           </div>
           {msg && <p className="text-[11.5px]">{msg}</p>}
           <p className="text-[11px] text-[var(--fg-muted)]">화면을 공유·미러링하는 동안에는 macOS가 배너를 숨기고 알림 센터에만 쌓습니다(시스템 설정 → 알림에서 바꿀 수 있음). 개발 빌드(<code>tauri dev</code>)에서는 알림이 "터미널" 이름으로 표시됩니다.</p>

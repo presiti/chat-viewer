@@ -34,3 +34,14 @@ pub fn present_while_frontmost() {
         log::info!("NotificationCenterDelegate already answers shouldPresentNotification");
     }
 }
+
+/// Plays a stock sound (`Ping`, `Glass`, ...) inside this process. Spawning `afplay` costs about 0.9 s before the
+/// first sample because it has to open the audio device itself; NSSound goes through the running sound server.
+pub fn play_stock_sound(name: &str) -> bool {
+    use objc2_app_kit::NSSound;
+    use objc2_foundation::NSString;
+    let Some(sound) = NSSound::soundNamed(&NSString::from_str(name)) else { return false };
+    let ok = sound.play();
+    std::mem::forget(sound); // NSSound caches named sounds; dropping our handle mid-playback would cut it off
+    ok
+}
