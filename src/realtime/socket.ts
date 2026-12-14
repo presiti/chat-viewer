@@ -48,6 +48,7 @@ export async function startRealtime(passive = false): Promise<() => void> {
           const post = (d.data ?? d) as Post;
           const channelId = num(d.channel_id) ?? post.channel_id;
           if (channelId && post?.post_id) {
+            if (!chat.channels[channelId]) scheduleChannelRefresh(); // post in a channel I was just added to
             chat.onPostCreate(channelId, post);
             // File uploads arrive as a skeleton ({post_id, creator_id, create_at} only); the body and
             // file_props follow in a `post.update`. Don't index the skeleton, and fetch the full post if
@@ -64,10 +65,16 @@ export async function startRealtime(passive = false): Promise<() => void> {
           applyPostDelete(d);
           break;
         case "channel.join":
-        case "channel.unhide_global":
+        case "channel.unhide_global": {
           if (d.user) chat.onUserUpsert(d.user as User);
-          if (num(d.channel_id)) chat.onChannelUpsert(d as unknown as Channel);
+          const channelId = num(d.channel_id);
+          const known = channelId ? chat.channels[channelId] : undefined;
+          if (channelId) chat.onChannelUpsert(d as unknown as Channel);
+          // Being invited to a channel I have not opened: the event may carry only a partial channel (or
+          // none of the list fields), so pull the real list instead of trusting the payload.
+          if (channelId && (!known || !known.is_joined || num(d.user_id) === useSession.getState().info?.user_id)) scheduleChannelRefresh();
           break;
+        }
         case "channel.disjoin":
         case "channel.close":
         case "channel.hide_global": {
@@ -181,6 +188,24 @@ async function completeSkeleton(channelId: number, postId: number) {
     notifyForPost(channelId, filled);
     window.dispatchEvent(new CustomEvent("chat:post-created", { detail: { channelId, post: filled } }));
   }
+}
+
+let channelRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+/** Re-reads the channel list (and users, for names of new members) shortly after a join/invite event. Coalesces bursts. */
+function scheduleChannelRefresh() {
+  if (channelRefreshTimer) return;
+  channelRefreshTimer = setTimeout(async () => {
+    channelRefreshTimer = undefined;
+    const store = useChat.getState();
+    try {
+      const [list, users] = await Promise.all([chatApi.listChannels(), chatApi.listUsers()]);
+      for (const u of users) if (!store.users[u.user_id]) store.onUserUpsert(u);
+      for (const c of list) {
+        const prev = useChat.getState().channels[c.channel_id];
+        if (!prev || !prev.is_joined) store.onChannelUpsert(c);
+      }
+    } catch { /* the next event or reconnect resync will retry */ }
+  }, 400);
 }
 
 async function resync() {
