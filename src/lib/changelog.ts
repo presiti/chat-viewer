@@ -8,7 +8,7 @@ export const RELEASES_URL = "https://github.com/presiti/chat-viewer-releases/rel
  * each release's notes). With every release add the entry here *and* in CHANGELOG.md, then drop the oldest here.
  */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
-  { version: "0.2.6", date: "2026-12-14", items: [
+  { version: "0.2.6", date: "2026-12-17", items: [
     "macOS 알림이 Chat Viewer 아이콘과 이름으로 표시되고, 앱이 맨 앞에 있어도 배너가 뜹니다",
     "설정 > 알림에서 소리와 알림 센터 표시를 따로 켜고 끌 수 있고, 알림 소리·알림 센터 테스트 버튼과 시스템 알림 설정 열기 버튼이 있습니다",
     "초대받은 채팅방이 사이드바에 바로 나타나고, 참여 알림 줄에 누가 초대했는지 함께 표시됩니다",
