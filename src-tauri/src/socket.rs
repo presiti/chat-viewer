@@ -6,13 +6,13 @@
 //! Connection state changes are sent as `chat://socket-status`.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
-use tokio::sync::{mpsc, watch, Mutex};
+use tokio::sync::{mpsc, watch, Mutex, Notify};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -33,6 +33,7 @@ pub struct SocketStatus {
 pub struct SocketHandle {
     outbound: mpsc::UnboundedSender<String>,
     stop: watch::Sender<bool>,
+    wake: Arc<Notify>,
 }
 
 impl SocketHandle {
@@ -48,6 +49,12 @@ impl SocketHandle {
     pub fn close(&self) {
         let _ = self.stop.send(true);
     }
+
+    /// The network came back (or the app woke up): retry now instead of waiting out the backoff,
+    /// and if the socket still looks connected, probe it so a dead connection is dropped within seconds.
+    pub fn retry_now(&self) {
+        self.wake.notify_one();
+    }
 }
 
 pub type SharedConnId = Arc<Mutex<Option<String>>>;
@@ -56,8 +63,9 @@ pub fn connect(app: AppHandle, session: Session, conn_id: SharedConnId) -> Socke
     let (tx, rx) = mpsc::unbounded_channel::<String>();
     let (stop_tx, stop_rx) = watch::channel(false);
     let rx = Arc::new(Mutex::new(rx));
-    tauri::async_runtime::spawn(run_loop(app, session, conn_id, rx, stop_rx));
-    SocketHandle { outbound: tx, stop: stop_tx }
+    let wake = Arc::new(Notify::new());
+    tauri::async_runtime::spawn(run_loop(app, session, conn_id, rx, stop_rx, wake.clone()));
+    SocketHandle { outbound: tx, stop: stop_tx, wake }
 }
 
 fn ws_url(session: &Session) -> String {
@@ -73,6 +81,19 @@ fn ws_url(session: &Session) -> String {
     url.to_string()
 }
 
+/// Waits between attempts: quick at first (a blip), then at most 30 s. Reset once a connection succeeds.
+fn backoff(attempt: u32) -> Duration {
+    const STEPS: [u64; 6] = [1, 2, 4, 8, 15, 30];
+    Duration::from_secs(STEPS[(attempt.saturating_sub(1) as usize).min(STEPS.len() - 1)])
+}
+/// A handshake that has not finished by then is treated as failed (a dead network can hang it for minutes).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// The server answers every ping at once; silence this much longer than the ping interval means the
+/// connection is dead (Wi-Fi switch, VPN, sleep) even though no error was reported.
+const PONG_GRACE: Duration = Duration::from_secs(10);
+/// After `retry_now` on a connection that looks alive, an answer to the probe ping must arrive within this.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
 fn status(app: &AppHandle, s: &'static str, attempt: u32) {
     let _ = app.emit("chat://socket-status", SocketStatus { status: s, attempt });
 }
@@ -83,6 +104,7 @@ async fn run_loop(
     conn_id: SharedConnId,
     rx: Arc<Mutex<mpsc::UnboundedReceiver<String>>>,
     mut stop: watch::Receiver<bool>,
+    wake: Arc<Notify>,
 ) {
     let mut attempt: u32 = 0;
     loop {
@@ -90,7 +112,8 @@ async fn run_loop(
             break;
         }
         status(&app, if attempt == 0 { "connecting" } else { "reconnecting" }, attempt);
-        let result = run_once(&app, &session, &conn_id, &rx, &mut stop).await;
+        let mut was_connected = false;
+        let result = run_once(&app, &session, &conn_id, &rx, &mut stop, &wake, &mut was_connected).await;
         if *stop.borrow() {
             break;
         }
@@ -98,10 +121,12 @@ async fn run_loop(
             Ok(()) => log::info!("socket closed by server"),
             Err(e) => log::warn!("socket error: {e}"),
         }
-        attempt += 1;
-        let backoff = Duration::from_secs((5u64 * attempt as u64).min(60));
+        // A drop after a working connection starts the backoff over; only failures in a row lengthen it.
+        attempt = if was_connected { 1 } else { attempt + 1 };
+        status(&app, "reconnecting", attempt);
         tokio::select! {
-            _ = tokio::time::sleep(backoff) => {},
+            _ = tokio::time::sleep(backoff(attempt)) => {},
+            _ = wake.notified() => log::info!("socket retry requested"),
             _ = stop.changed() => break,
         }
     }
@@ -114,6 +139,8 @@ async fn run_once(
     conn_id: &SharedConnId,
     rx: &Arc<Mutex<mpsc::UnboundedReceiver<String>>>,
     stop: &mut watch::Receiver<bool>,
+    wake: &Notify,
+    was_connected: &mut bool,
 ) -> Result<(), String> {
     let mut request = ws_url(session).into_client_request().map_err(|e| e.to_string())?;
     request
@@ -123,7 +150,10 @@ async fn run_once(
         .headers_mut()
         .insert("Origin", session.host.parse().map_err(|_| "origin header")?);
 
-    let (ws, _) = tokio_tungstenite::connect_async(request).await.map_err(|e| e.to_string())?;
+    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(request))
+        .await
+        .map_err(|_| "connect timed out".to_string())?
+        .map_err(|e| e.to_string())?;
     let (mut sink, mut stream) = ws.split();
 
     let mut ping_interval = Duration::from_secs(25);
@@ -131,6 +161,9 @@ async fn run_once(
     ping_timer.tick().await; // first tick is immediate; skip it
     let mut rx = rx.lock().await;
     let mut connected = false;
+    let mut last_rx = Instant::now();
+    let mut probe_since: Option<Instant> = None;
+    let mut check = tokio::time::interval(Duration::from_secs(1));
 
     loop {
         tokio::select! {
@@ -141,6 +174,22 @@ async fn run_once(
             _ = ping_timer.tick() => {
                 sink.send(Message::Text("2".into())).await.map_err(|e| e.to_string())?;
             }
+            _ = wake.notified() => {
+                // Network changed: a connection made on the old network is usually dead without knowing it.
+                sink.send(Message::Text("2".into())).await.map_err(|e| e.to_string())?;
+                probe_since = Some(Instant::now());
+            }
+            _ = check.tick() => {
+                if last_rx.elapsed() > ping_interval + PONG_GRACE {
+                    return Err(format!("no answer from server for {}s", last_rx.elapsed().as_secs()));
+                }
+                if let Some(t) = probe_since {
+                    if last_rx < t && t.elapsed() > PROBE_TIMEOUT {
+                        return Err("no answer to probe after network change".into());
+                    }
+                    if last_rx >= t { probe_since = None; }
+                }
+            }
             Some(out) = rx.recv() => {
                 sink.send(Message::Text(out.into())).await.map_err(|e| e.to_string())?;
             }
@@ -150,6 +199,7 @@ async fn run_once(
                     Some(Err(e)) => return Err(e.to_string()),
                     None => return Ok(()),
                 };
+                last_rx = Instant::now();
                 let text = match msg {
                     Message::Text(t) => t.to_string(),
                     Message::Close(_) => return Ok(()),
@@ -175,6 +225,7 @@ async fn run_once(
                         match rest.chars().next() {
                             Some('0') => {
                                 connected = true;
+                                *was_connected = true;
                                 log::info!("socket connected");
                                 status(app, "connected", 0);
                             }

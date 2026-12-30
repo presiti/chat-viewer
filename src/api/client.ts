@@ -85,6 +85,8 @@ export const auth = {
 export const realtime = {
   connect: () => invoke<void>("socket_connect"),
   disconnect: () => invoke<void>("socket_disconnect"),
+  /** Reconnect now (skipping the backoff), or probe a connection that may have died with the old network. */
+  retryNow: () => invoke<void>("socket_retry_now"),
   emit: (event: string, data?: unknown) => invoke<void>("socket_emit", { event, data: data ?? null }),
 };
 
