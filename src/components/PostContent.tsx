@@ -9,6 +9,7 @@ import { formatBytes, renderMessageHtml } from "../lib/format";
 import { highlight, langFromFilename } from "../lib/highlight";
 import { emojiFromShortname } from "../lib/emoji";
 import { isStickerName, stickerStyle } from "../lib/stickers";
+import { EMOTICON_SIZE, isEmoticonFile } from "../store/emoticons";
 import { isSettingsPost } from "../lib/settingsFile";
 import { IconButton } from "./IconButton";
 import { downloadPost } from "./ImageViewer";
@@ -47,6 +48,31 @@ function ImageAttachment({ post }: { post: Post }) {
         <div className="rounded-lg bg-[var(--bg-muted)] animate-pulse" style={{ width: w, height: Math.round(w / ratio) }} />
       )}
     </>
+  );
+}
+
+/** 내 이모티콘으로 보낸 그림: 첨부 테두리 없이 작게. 클릭하면 보통 사진처럼 크게 본다. */
+function EmoticonAttachment({ post }: { post: Post }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    chat.thumbnailUrl(post.post_id).then((u) => alive && setSrc(u)).catch(() => null);
+    return () => { alive = false; };
+  }, [post.post_id]);
+  const name = post.file_props!.name.replace(/^emoticon-/, "").replace(/\.[^.]+$/, "");
+  return src ? (
+    <img
+      src={src}
+      alt={name}
+      title={name}
+      onClick={() => useImageViewer.getState().open(post.channel_id, post.post_id)}
+      className="object-contain cursor-zoom-in"
+      style={{ maxWidth: EMOTICON_SIZE, maxHeight: EMOTICON_SIZE }}
+      loading="lazy"
+      draggable={false}
+    />
+  ) : (
+    <div className="rounded-md bg-[var(--bg-muted)] animate-pulse" style={{ width: EMOTICON_SIZE, height: EMOTICON_SIZE }} />
   );
 }
 
@@ -208,7 +234,7 @@ export function PostContent({ post }: { post: Post }) {
       )}
       {isFile && !isSettingsPost(post) && (
         <div className="mt-1">
-          {fp.is_snippet ? <SnippetAttachment post={post} /> : fp.is_image ? <ImageAttachment post={post} /> : <FileAttachment post={post} />}
+          {fp.is_snippet ? <SnippetAttachment post={post} /> : fp.is_image && isEmoticonFile(fp.name) ? <EmoticonAttachment post={post} /> : fp.is_image ? <ImageAttachment post={post} /> : <FileAttachment post={post} />}
           {fp.is_snippet && post.message && <div className={clsx("msg-body whitespace-pre-wrap break-words mt-1", isReply ? "leading-[1.5] text-[13.5px]" : "leading-[1.55] text-[14px]")} dangerouslySetInnerHTML={{ __html: renderMessageHtml(post.message, users) }} />}
         </div>
       )}
