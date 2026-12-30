@@ -233,6 +233,15 @@ async fn socket_disconnect(state: State<'_, AppState>) -> Result<()> {
     Ok(())
 }
 
+/// Called when the network comes back or the window wakes: reconnect now rather than after the backoff.
+#[tauri::command]
+async fn socket_retry_now(state: State<'_, AppState>) -> Result<()> {
+    if let Some(h) = state.socket.lock().await.as_ref() {
+        h.retry_now();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn socket_emit(state: State<'_, AppState>, event: String, data: Option<Value>) -> Result<()> {
     match state.socket.lock().await.as_ref() {
@@ -350,6 +359,7 @@ pub fn run() {
             index_set_channel_state,
             socket_connect,
             socket_disconnect,
+            socket_retry_now,
             socket_emit
         ])
         .run(tauri::generate_context!())

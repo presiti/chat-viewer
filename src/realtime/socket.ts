@@ -137,6 +137,23 @@ export async function startRealtime(passive = false): Promise<() => void> {
     }),
   );
 
+  // Network back (Wi-Fi switch, VPN, wake from sleep): don't wait for the next backoff step or for a
+  // dead connection to time out. `online` always probes; coming back to the window only retries when down.
+  const onOnline = () => void realtime.retryNow().catch(() => undefined);
+  const onVisible = () => {
+    if (document.visibilityState === "visible" && useSession.getState().socket !== "connected") onOnline();
+  };
+  if (!passive) {
+    window.addEventListener("online", onOnline);
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    unlisteners.push(() => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    });
+  }
+
   if (!passive) await realtime.connect();
   return () => {
     unlisteners.forEach((u) => u());
