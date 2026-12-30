@@ -1,13 +1,14 @@
 import clsx from "clsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, CalendarDays, Loader2 } from "lucide-react";
+import { ArrowDown, CalendarDays, ChevronDown, Loader2 } from "lucide-react";
 import dayjs from "dayjs";
 import type { Post } from "../api/types";
 import { useChat } from "../store/chat";
 import { useSession } from "../store/session";
 import { formatDay, formatTime } from "../lib/format";
-import { IconButton } from "./IconButton";
+import { Calendar } from "./Calendar";
+import { Popover } from "./Popover";
 import { MessageItem } from "./MessageItem";
 import { GalleryItem } from "./GalleryItem";
 import { MessageSkeleton } from "./MessageSkeleton";
@@ -28,9 +29,9 @@ const TIME_GAP_MS = 30 * 60 * 1000;
 /** Photos further apart than this were not "sent together". */
 const GALLERY_WINDOW_MS = 2 * 60 * 1000;
 
-/** A photo with nothing else on it: no caption, reaction, comment, pin or bookmark. Only these merge into a gallery. */
+/** A photo with no caption, comment, pin or bookmark. Only these merge into a gallery; reactions stay on the tile. */
 const isPlainImage = (p: Post) =>
-  isImagePost(p) && !p._pending && !p.message?.trim() && !p.reactions?.length && !p.comment_count && !p.is_sticky && !p.is_star;
+  isImagePost(p) && !p._pending && !p.message?.trim() && !p.comment_count && !p.is_sticky && !p.is_star;
 
 /** Every post a row stands for (one for post rows, all tiles for a gallery). */
 const rowPosts = (r: Row): Post[] => (r.kind === "post" ? [r.post] : r.kind === "gallery" ? r.posts : []);
@@ -115,6 +116,9 @@ export function MessageList({ channelId }: { channelId: number }) {
   /** True while the user scrolls (and shortly after): shows the date pill and the day rail. */
   const [scrolling, setScrolling] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
+  /** The pointer is in the top strip of the list: the date pill stays reachable after scrolling stops. */
+  const [nearTop, setNearTop] = useState(false);
+  const pillRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!showPicker) return;
     const close = () => setShowPicker(false);
@@ -292,7 +296,7 @@ export function MessageList({ channelId }: { channelId: number }) {
   }
 
   return (
-    <div className="flex-1 relative min-h-0 flex flex-col">
+    <div className="flex-1 relative min-h-0 flex flex-col" onMouseMove={(e) => { const near = e.clientY - e.currentTarget.getBoundingClientRect().top < 56; if (near !== nearTop) setNearTop(near); }} onMouseLeave={() => nearTop && setNearTop(false)}>
       {rows.length === 0 && !bucket.loading && <div className="anim-fade absolute inset-0 flex items-center justify-center text-[13px] text-[var(--fg-muted)] pointer-events-none">아직 메시지가 없습니다. 첫 메시지를 보내 보세요.</div>}
       <div data-msg-list ref={parentRef} onScroll={onScroll} className="flex-1 overflow-y-auto">
         <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
@@ -332,24 +336,31 @@ export function MessageList({ channelId }: { channelId: number }) {
           })}
         </div>
       </div>
-      {/* Date pill: where you are while scrolling. */}
-      {scrolling && topPost && (
-        <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-[var(--bg)]/95 border border-[var(--border)] px-3 py-1 text-[12px] shadow-md tabular-nums">
-          {formatDay(topPost.create_at)} · {formatTime(topPost.create_at)}
-        </div>
-      )}
-      {/* One always-visible calendar button (top right): jump to any date. */}
-      <div className="absolute right-3 top-2 flex items-center gap-1">
-        <div className="relative">
-          <IconButton size="sm" label="날짜로 이동" active={showPicker} className={clsx("border border-[var(--border)] bg-[var(--bg)]/95 shadow-sm transition-opacity", showPicker || scrolling ? "opacity-100" : "opacity-50 hover:opacity-100")} onMouseDown={(e) => e.stopPropagation()} onClick={() => setShowPicker((v) => !v)}><CalendarDays /></IconButton>
+      {/* Date pill: where you are while scrolling (and whenever the pointer is near the top). Click for the calendar. */}
+      {(scrolling || nearTop || showPicker) && topPost && (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10">
+          <button
+            ref={pillRef}
+            type="button"
+            title="날짜로 이동"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => setShowPicker((v) => !v)}
+            className={clsx("anim-fade inline-flex items-center gap-1.5 rounded-full border bg-[var(--bg)]/95 px-3 py-1 text-[12px] tabular-nums shadow-md backdrop-blur transition-colors hover:border-[var(--accent)]", showPicker ? "border-[var(--accent)]" : "border-[var(--border)]")}
+          >
+            <CalendarDays className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>{formatDay(topPost.create_at)} · {formatTime(topPost.create_at)}</span>
+            <ChevronDown className={clsx("h-3 w-3 text-[var(--fg-muted)] transition-transform", showPicker && "rotate-180")} />
+          </button>
           {showPicker && (
-            <div className="popover absolute right-0 top-8 z-20 p-2 w-[200px]" onMouseDown={(e) => e.stopPropagation()}>
-              <div className="mb-1 text-[11px] text-[var(--fg-muted)]">이 날짜의 첫 메시지로 이동</div>
-              <input type="date" autoFocus className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12px]" max={dayjs().format("YYYY-MM-DD")} onChange={(e) => pickDate(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setShowPicker(false); }} />
-            </div>
+            <Popover anchor={pillRef.current} align="left" gap={6}>
+              <div className="popover" onMouseDown={(e) => e.stopPropagation()}>
+                <Calendar value={dayjs(topPost.create_at).format("YYYY-MM-DD")} max={dayjs().format("YYYY-MM-DD")} onPick={pickDate} />
+                <div className="border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--fg-muted)]">고른 날짜의 첫 메시지로 이동합니다</div>
+              </div>
+            </Popover>
           )}
         </div>
-      </div>
+      )}
       {!bucket.hasNewer && unseen > 0 && (
         <button
           type="button"

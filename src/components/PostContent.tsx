@@ -165,10 +165,10 @@ function MissingBody({ post }: { post: Post }) {
   );
 }
 
-export function Reactions({ post }: { post: Post }) {
+export function Reactions({ post, className }: { post: Post; className?: string }) {
   if (!post.reactions?.length) return null;
   return (
-    <div className="flex flex-wrap gap-1 mt-1">
+    <div className={className ?? "flex flex-wrap gap-1 mt-1"}>
       {post.reactions.map((r, i) => {
         const name = r.sticker_name ?? r.name ?? "";
         const ids = r.user_ids ?? [];
@@ -209,7 +209,7 @@ export function PostContent({ post }: { post: Post }) {
       {isFile && !isSettingsPost(post) && (
         <div className="mt-1">
           {fp.is_snippet ? <SnippetAttachment post={post} /> : fp.is_image ? <ImageAttachment post={post} /> : <FileAttachment post={post} />}
-          {fp.is_snippet && post.message && <div className="msg-body text-[13px] mt-1 text-[var(--fg-muted)]" dangerouslySetInnerHTML={{ __html: renderMessageHtml(post.message, users) }} />}
+          {fp.is_snippet && post.message && <div className={clsx("msg-body whitespace-pre-wrap break-words mt-1", isReply ? "leading-[1.5] text-[13.5px]" : "leading-[1.55] text-[14px]")} dangerouslySetInnerHTML={{ __html: renderMessageHtml(post.message, users) }} />}
         </div>
       )}
       {post.props?.encrypted && <div className="text-[12px] text-[var(--fg-muted)] italic">암호화된 메시지 (미지원)</div>}
