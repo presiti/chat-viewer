@@ -143,6 +143,7 @@ export function compactMessage(text: string, max = 400): string {
 
 /** Plain-text preview (sidebar, notifications, search results). */
 export function previewText(post: Post, users: Record<number, User>): string {
+  if (post.type === "file" && /^emoticon-.+\.(png|gif|webp|jpe?g)$/i.test(post.file_props?.name ?? "")) return "이모티콘";
   if (post.type === "file") return `파일: ${post.file_props?.name ?? ""}`;
   if (post.type === "sticker") return "스티커";
   return (post.message ?? "")

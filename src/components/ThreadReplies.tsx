@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { Bell, BellOff, Bold, Bookmark, Code, Italic, List, Strikethrough, ChevronDown, ChevronRight, CodeSquare, MessageSquare, MoreHorizontal, Paperclip, Reply as ReplyIcon, SendHorizontal, Smile, X } from "lucide-react";
+import { Bell, BellOff, Bold, Bookmark, Code, Italic, List, Strikethrough, ChevronDown, ChevronRight, CodeSquare, MessageSquare, MoreHorizontal, Paperclip, Reply as ReplyIcon, SendHorizontal, Smile, Sticker, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { EditorContent } from "@tiptap/react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -21,6 +21,7 @@ import { SuggestPopup } from "./editor/SuggestPopup";
 import { Avatar } from "./Avatar";
 import { IconButton } from "./IconButton";
 import { EmojiPicker } from "./EmojiPicker";
+import { EmoticonPicker } from "./EmoticonPicker";
 import { Popover } from "./Popover";
 import { MessageSkeleton } from "./MessageSkeleton";
 import { PostMoreMenu } from "./PostMenu";
@@ -92,6 +93,8 @@ function ReplyBox({ channelId, threadId, autoFocus, onCancel, edit }: { channelI
   const [showEmoji, setShowEmoji] = useState(false);
   const [showSnippet, setShowSnippet] = useState(false);
   const emojiBtn = useRef<HTMLButtonElement>(null);
+  const [showEmoticon, setShowEmoticon] = useState(false);
+  const emoticonBtn = useRef<HTMLButtonElement>(null);
   const submitRef = useRef<() => void>(() => undefined);
   const { editor, state, suggest, insertEmoji } = useSynoEditor({
     placeholder: edit ? "댓글 편집…" : "댓글 달기…",
@@ -174,6 +177,7 @@ function ReplyBox({ channelId, threadId, autoFocus, onCancel, edit }: { channelI
         <div className="flex items-end gap-1 pl-3 pr-1 py-1">
           <EditorContent editor={editor} className="flex-1 min-w-0 max-h-[160px] overflow-y-auto text-[13.5px]" />
           <IconButton ref={emojiBtn} size="sm" label="이모지" active={showEmoji} onMouseDown={(e) => e.stopPropagation()} onClick={() => setShowEmoji((v) => !v)}><Smile /></IconButton>
+          {!edit && <IconButton ref={emoticonBtn} size="sm" label="내 이모티콘" active={showEmoticon} onMouseDown={(e) => e.stopPropagation()} onClick={() => setShowEmoticon((v) => !v)}><Sticker /></IconButton>}
           {!edit && <IconButton size="sm" label="파일 첨부" onClick={() => void pickFiles()}><Paperclip /></IconButton>}
           {!edit && <IconButton size="sm" label="스니펫" onClick={() => setShowSnippet(true)}><CodeSquare /></IconButton>}
           <IconButton size="sm" label={edit ? "저장 (Enter)" : "댓글 보내기 (Enter)"} disabled={state.empty && (!!edit || attachments.length === 0)} onMouseDown={(e) => { e.preventDefault(); void submit(); }}><SendHorizontal /></IconButton>
@@ -181,6 +185,7 @@ function ReplyBox({ channelId, threadId, autoFocus, onCancel, edit }: { channelI
         </div>
         <PendingChips files={attachments} />
       </div>
+      {showEmoticon && <Popover anchor={emoticonBtn.current} align="right" side="top"><EmoticonPicker channelId={channelId} threadId={threadId} onClose={() => setShowEmoticon(false)} /></Popover>}
       {showEmoji && <Popover anchor={emojiBtn.current} align="right" side="top"><EmojiPicker onClose={() => setShowEmoji(false)} onPick={(n, c) => { insertEmoji(n, c); setShowEmoji(false); }} /></Popover>}
       <SuggestPopup suggest={suggest} className="absolute left-0 bottom-[calc(100%+2px)]" />
       {error && <div className="text-[11px] text-red-500 mt-0.5">{error}</div>}

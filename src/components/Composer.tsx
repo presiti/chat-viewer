@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { BarChart3, Bold, Clock, Code, CodeSquare, Italic, List, Loader2, Paperclip, Pencil, Quote, SendHorizontal, Smile, Strikethrough, X } from "lucide-react";
+import { BarChart3, Bold, Clock, Code, CodeSquare, Italic, List, Loader2, Paperclip, Pencil, Quote, SendHorizontal, Smile, Sticker, Strikethrough, X } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { EditorContent } from "@tiptap/react";
 import { chat, describeSendError } from "../api/client";
@@ -15,6 +15,7 @@ import { useSynoEditor } from "./editor/useSynoEditor";
 import { SuggestPopup } from "./editor/SuggestPopup";
 import { IconButton } from "./IconButton";
 import { EmojiPicker } from "./EmojiPicker";
+import { EmoticonPicker } from "./EmoticonPicker";
 import { Popover } from "./Popover";
 import { SnippetDialog } from "./SnippetDialog";
 import { ScheduleDialog } from "./ScheduleDialog";
@@ -29,6 +30,8 @@ export function Composer({ channelId, placeholder }: { channelId: number; placeh
   const setEditingPost = useUi((s) => s.setEditingPost);
   const [error, setError] = useState<string | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [showEmoticon, setShowEmoticon] = useState(false);
+  const emoticonBtn = useRef<HTMLButtonElement>(null);
   const [showSnippet, setShowSnippet] = useState(false);
   const [showSchedule, setShowSchedule] = useState(false);
   const [showVote, setShowVote] = useState(false);
@@ -169,10 +172,12 @@ export function Composer({ channelId, placeholder }: { channelId: number; placeh
         <div className="flex items-center justify-between gap-2 px-2 pb-1.5">
           <div className="flex min-w-0 items-center gap-[2px] relative">
             <IconButton ref={emojiBtn} size="sm" label="이모지" active={showEmoji} onMouseDown={(e) => e.stopPropagation()} onClick={() => setShowEmoji((v) => !v)}><Smile /></IconButton>
+            <IconButton ref={emoticonBtn} size="sm" label="내 이모티콘" active={showEmoticon} disabled={!!editing} onMouseDown={(e) => e.stopPropagation()} onClick={() => setShowEmoticon((v) => !v)}><Sticker /></IconButton>
             <IconButton size="sm" label="파일 첨부" onClick={() => void pickFiles()}><Paperclip /></IconButton>
             <IconButton size="sm" label="스니펫" onClick={() => setShowSnippet(true)}><CodeSquare /></IconButton>
             <IconButton size="sm" label="메시지 예약" disabled={!!editing} onClick={() => setShowSchedule(true)}><Clock /></IconButton>
             <IconButton size="sm" label="투표 만들기" disabled={!!editing} onClick={() => setShowVote(true)}><BarChart3 /></IconButton>
+            {showEmoticon && <Popover anchor={emoticonBtn.current} align="left" side="top"><EmoticonPicker channelId={channelId} onClose={() => setShowEmoticon(false)} /></Popover>}
             {showEmoji && <Popover anchor={emojiBtn.current} align="left" side="top"><EmojiPicker onClose={() => setShowEmoji(false)} onPick={(n, c) => { insertEmoji(n, c); setShowEmoji(false); }} /></Popover>}
             {(error || myPending.length > 0) && <span className="ml-2 min-w-0 truncate text-[11px] text-[var(--fg-muted)]">{error ?? `첨부 ${myPending.length}개 · 메시지와 함께 전송됩니다`}</span>}
           </div>
