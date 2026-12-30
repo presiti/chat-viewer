@@ -126,7 +126,7 @@ function ReplyBox({ channelId, threadId, autoFocus, onCancel, edit }: { channelI
       if (!msg) return;
       if (msg === edit.message) { onCancel(); return; }
       try {
-        const updated = await chat.editPost(edit.post_id, msg);
+        const updated = await chat.editPostText(edit, msg);
         onPostUpdate({ ...edit, ...(updated ?? {}), message: msg, update_at: Date.now() });
         onCancel();
       } catch (e) { setError(`편집 실패: ${describeSendError(e)}`); }

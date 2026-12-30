@@ -96,7 +96,7 @@ export function Composer({ channelId, placeholder }: { channelId: number; placeh
       if (saving) return;
       setSaving(true);
       try {
-        const updated = await chat.editPost(current.post_id, msg);
+        const updated = await chat.editPostText(current, msg);
         onPostUpdate({ ...current, ...(updated ?? {}), message: msg, update_at: Date.now() });
         setEditingPost(null);
         editor.commands.clearContent();

@@ -424,6 +424,15 @@ export const chat = {
   },
   setSnippet: (post_id: number, fields: { file_name?: string; message?: string; snippet?: string }) =>
     apiCall("SYNO.Chat.Post.Snippet", "set", 2, { post_id, ...fields }),
+  /** Changes the text of a post. A snippet's text is its caption and has its own endpoint (`Post.Snippet set`, message only). */
+  editPostText: (post: Post, message: string): Promise<Post | undefined> => {
+    if (!post.file_props?.is_snippet) return chat.editPost(post.post_id, message);
+    return chat.setSnippet(post.post_id, { message }).then((res) => {
+      const returned = res && typeof res === "object" && "post_id" in res ? (res as Post) : undefined;
+      shareLocalPost({ kind: "update", post: { ...post, ...(returned ?? {}), message } });
+      return returned;
+    });
+  },
   fileUrl: (post_id: number) => mediaUrl("SYNO.Chat.Post.File", "get", 2, { post_id }),
 
   // `t` changes on every app launch: the picture URL is otherwise identical between launches (same session, same
