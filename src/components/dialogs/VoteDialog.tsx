@@ -1,3 +1,4 @@
+import { DateTimeField } from "../DateField";
 import { useState } from "react";
 import dayjs from "dayjs";
 import { Plus, X } from "lucide-react";
@@ -58,7 +59,7 @@ export function VoteDialog({ channelId, onClose }: { channelId: number; onClose:
           <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={addOption} onChange={(e) => setAddOption(e.target.checked)} />참여자가 선택지 추가 가능</label>
           <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={expires} onChange={(e) => setExpires(e.target.checked)} />마감 시각 설정</label>
         </div>
-        {expires && <input type="datetime-local" className={fieldClass} value={expireAt} onChange={(e) => setExpireAt(e.target.value)} />}
+        {expires && <DateTimeField value={expireAt} onChange={setExpireAt} min={dayjs().format("YYYY-MM-DDTHH:mm")} />}
         {error && <p className="text-[12px] text-red-500">{error}</p>}
       </div>
     </Dialog>
