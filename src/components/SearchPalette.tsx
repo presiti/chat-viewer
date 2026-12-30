@@ -1,3 +1,4 @@
+import { DateField } from "./DateField";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
@@ -197,9 +198,9 @@ export function SearchPalette() {
                 <option value="">보낸 사람: 전체</option>
                 {humans.map((u) => <option key={u.user_id} value={u.user_id}>{userLabel(u)}</option>)}
               </select>
-              <input type="date" className={`${fieldClass} !py-1 !text-[12px] !w-auto`} value={after} onChange={(e) => patch({ after: e.target.value })} title="이후" />
+              <DateField className="!py-1 !text-[12px]" value={after} max={before || undefined} onChange={(d) => patch({ after: d })} placeholder="시작일" title="이 날짜 이후" clearable />
               <span className="text-[var(--fg-muted)]">~</span>
-              <input type="date" className={`${fieldClass} !py-1 !text-[12px] !w-auto`} value={before} onChange={(e) => patch({ before: e.target.value })} title="이전" />
+              <DateField className="!py-1 !text-[12px]" value={before} min={after || undefined} onChange={(d) => patch({ before: d })} placeholder="종료일" title="이 날짜 이전" clearable />
               {scope === "file" && <div className="w-full"><FileKindFilter kinds={kinds} onKinds={(k) => patch({ kinds: k })} extText={extText} onExtText={(t) => patch({ extText: t })} /></div>}
             </div>
           )}

@@ -1,3 +1,4 @@
+import { DateTimeField } from "./DateField";
 import { useState } from "react";
 import dayjs from "dayjs";
 import { Dialog, fieldClass, ghostBtn, primaryBtn } from "./Dialog";
@@ -54,7 +55,7 @@ export function ScheduleDialog({ channelId, initialMessage = "", existing, onClo
         </label>
         <label className="block space-y-1">
           <span className="text-[12px] text-[var(--fg-muted)]">보낼 시간</span>
-          <input type="datetime-local" className={fieldClass} value={when} onChange={(e) => setWhen(e.target.value)} />
+          <DateTimeField value={when} onChange={setWhen} min={dayjs().format("YYYY-MM-DDTHH:mm")} />
         </label>
         <div className="flex gap-2 text-[12px]">
           {[["1시간 뒤", 1], ["내일 09:00", -1], ["다음 주 월 09:00", -2]].map(([label, v]) => (
