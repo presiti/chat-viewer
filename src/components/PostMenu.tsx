@@ -55,7 +55,7 @@ export function PostMoreMenu({ post, anchor, onClose, onEdit, onForward, withSta
         {withStar && (
           <button className={item} onClick={() => { onClose(); void toggleStar(); }}><Bookmark className={clsx("w-4 h-4", post.is_star && "fill-current text-yellow-500")} /> {post.is_star ? "북마크 해제" : "북마크"}</button>
         )}
-        {post.creator_id === me && (post.type === "normal" || (post.type === "file" && !post.file_props?.is_snippet)) && (
+        {post.creator_id === me && (post.type === "normal" || post.type === "file") && (
           <button className={item} onClick={() => { onClose(); onEdit(); }}><Pencil className="w-4 h-4" /> 편집</button>
         )}
         {post.creator_id === me && (
